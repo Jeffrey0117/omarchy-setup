@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "YouTube H.264",
-  "version": "1.0",
-  "description": "Makes YouTube serve H.264 video, which older Intel graphics can decode in hardware, instead of VP9 or AV1, which they cannot.",
+  "name": "YouTube Lite",
+  "version": "1.1",
+  "description": "For old laptops and narrow windows: makes YouTube serve H.264, which older Intel graphics decode in hardware, and fills the window with the player on watch pages. The ` key shows the page again.",
   "content_scripts": [
     {
       "matches": ["*://*.youtube.com/*", "*://*.youtube-nocookie.com/*"],
@@ -10,6 +10,12 @@
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": true
+    },
+    {
+      "matches": ["*://www.youtube.com/*"],
+      "js": ["fill.js"],
+      "css": ["fill.css"],
+      "run_at": "document_start"
     }
   ]
 }

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "jeffby8.workspaces",
+  "name": "My Workspaces",
+  "version": "1.0.0",
+  "author": "jeffby8",
+  "description": "Workspace indicators, with the name of the one in use beside it",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Workspaces.qml"
+  },
+  "barWidget": {
+    "displayName": "My Workspaces",
+    "description": "Workspace indicators, with the name of the one in use beside it",
+    "category": "Compositor",
+    "allowMultiple": false
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.workspaces"
+  }
+}

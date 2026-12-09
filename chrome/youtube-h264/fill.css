@@ -1,0 +1,40 @@
+/* On a watch page, the player alone, filling the window: what theater mode
+   and fullscreen would give, in a window too narrow for the first and tiled
+   so that the second would break out of it. Applies while <html> carries
+   data-yt-fill, which fill.js sets. Everything else on the page is still
+   there underneath, and comes back when the attribute goes. */
+html[data-yt-fill] {
+  overflow: hidden !important;
+}
+
+html[data-yt-fill] #movie_player {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 2147483000 !important;
+  background: #000 !important;
+}
+
+/* YouTube sizes these in pixels from script for the layout it thinks it has. */
+html[data-yt-fill] #movie_player .html5-video-container {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+html[data-yt-fill] #movie_player video.html5-main-video {
+  width: 100% !important;
+  height: 100% !important;
+  left: 0 !important;
+  top: 0 !important;
+  object-fit: contain !important;
+}
+
+html[data-yt-fill] #movie_player .ytp-chrome-bottom {
+  left: 12px !important;
+  width: calc(100% - 24px) !important;
+}
+
+html[data-yt-fill] #masthead-container {
+  display: none !important;
+}
