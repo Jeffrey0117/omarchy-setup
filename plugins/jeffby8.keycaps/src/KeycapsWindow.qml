@@ -19,7 +19,10 @@ PanelWindow {
   readonly property int capPad: Style.space(9)
   readonly property int capGap: Style.space(4)
   readonly property int entryGap: Style.space(12)
-  readonly property int fromBottom: Style.space(56)
+  // Low enough to clear the line being typed at the foot of a terminal.
+  readonly property int fromBottom: Style.space(10)
+  // See-through enough that what is under the caps can still be read.
+  readonly property real strength: 0.7
   readonly property color face: Commons.Color.foreground
   readonly property color side: Qt.darker(Commons.Color.foreground, 1.7)
   readonly property color legend: Commons.Color.background
@@ -73,6 +76,7 @@ PanelWindow {
     id: row
     anchors.centerIn: parent
     spacing: window.entryGap
+    opacity: window.strength
 
     Repeater {
       model: window.entries
