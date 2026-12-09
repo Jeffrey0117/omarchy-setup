@@ -231,10 +231,53 @@ local function toggle()
   pin(window, window.workspace)
 end
 
+-- Super + Left and Right, beside a pinned window: among the other windows
+-- only, never onto the pinned one, which would otherwise be the nearest
+-- window to the left of everything.
+local function step(direction)
+  local window = pinned()
+  local before = hl.get_active_window()
+  local workspace = hl.get_active_workspace()
+  local beside = window and ordinary(window.workspace) and workspace and window.workspace.id == workspace.id
+  if not beside or not before then
+    hl.dispatch(hl.dsp.focus({ direction = direction }))
+    return
+  end
+  if before.address == window.address then
+    local first = tiled_windows(workspace)[1]
+    if first then
+      hl.dispatch(hl.dsp.focus({ window = target(first) }))
+    end
+    return
+  end
+  if workspace.tiled_layout == "scrolling" then
+    hl.dispatch(hl.dsp.layout("focus " .. direction))
+  else
+    hl.dispatch(hl.dsp.focus({ direction = direction }))
+  end
+  local after = hl.get_active_window()
+  if after and after.address == window.address then
+    hl.dispatch(hl.dsp.focus({ window = target(before) }))
+  end
+end
+
+o.rebind("SUPER + LEFT", "Focus on left window", function()
+  guarded(step, "l")
+end)
+o.rebind("SUPER + RIGHT", "Focus on right window", function()
+  guarded(step, "r")
+end)
+
 -- For calling from outside: hyprctl dispatch o.pin_left.toggle.
 o.pin_left = {
   toggle = function()
     guarded(toggle)
+  end,
+  left = function()
+    guarded(step, "l")
+  end,
+  right = function()
+    guarded(step, "r")
   end,
 }
 
