@@ -2,8 +2,8 @@
 -- window floats it over a strip kept clear down the whole left edge, and the
 -- other windows have the rest. On a scrolling workspace those become one
 -- column at a time, so Super + Left and Right move among them beside the
--- pinned window. For a video to watch while working. Super + Shift + V again
--- lets it go, from anywhere.
+-- pinned window. For a video to watch while working. Resize the pinned window
+-- and the strip follows. Super + Shift + V again lets it go, from anywhere.
 --
 -- The window stays on its workspace. One window is pinned at a time.
 
@@ -14,6 +14,11 @@ local MARGIN = 10
 local BORDER = 2
 local TITLEBAR_HEIGHT = 30
 local USUAL_COLUMN = 0.49
+-- The least the others are left with, when the pinned window is made wider.
+local LEAST_BESIDE = 360
+
+-- How wide the pinned window is. Resizing it changes this: the strip follows.
+local pin_width = MARGIN + WIDTH + MARGIN - BORDER * 2 - 4
 
 -- Workspace id to true, for those whose left edge is being kept clear.
 local stripped = {}
@@ -78,7 +83,7 @@ local function set_strip(workspace, on)
   hl.workspace_rule({
     workspace = tostring(workspace.id),
     layout = workspace.tiled_layout,
-    gaps_out = { top = MARGIN, right = MARGIN, bottom = MARGIN, left = on and MARGIN + WIDTH + MARGIN or MARGIN },
+    gaps_out = { top = MARGIN, right = MARGIN, bottom = MARGIN, left = on and pin_width + 8 or MARGIN },
   })
   stripped[workspace.id] = on or nil
 end
@@ -136,7 +141,7 @@ local function place(window, workspace)
   -- Edge to edge across the strip, so the columns scrolled off to the left do
   -- not show beside it.
   local x = (monitor and monitor.x or 0) + BORDER
-  local width = MARGIN + WIDTH + MARGIN - BORDER * 2 - 4
+  local width = pin_width
   local y = (monitor and monitor.y or 0) + bar + MARGIN + BORDER + titlebar
   local height = (monitor and monitor.height or 768) - bar - MARGIN * 2 - BORDER * 2 - titlebar
   local where = target(window)
@@ -146,7 +151,17 @@ local function place(window, workspace)
   hl.dispatch(hl.dsp.window.move({ x = x, y = y, relative = false, window = where }))
 end
 
+local function fitting(width, workspace)
+  local monitor = workspace.monitor or hl.get_active_monitor()
+  local most = (monitor and monitor.width or 1366) - LEAST_BESIDE
+  return math.max(WIDTH, math.min(most, math.floor(width)))
+end
+
 local function pin(window, workspace)
+  -- One already floating was pinned before a reload: at the width it has.
+  if window.floating and not stripped[workspace.id] then
+    pin_width = fitting(window.size.x, workspace)
+  end
   if not stripped[workspace.id] then
     remember_width(workspace, window)
   end
@@ -172,6 +187,38 @@ local function release(workspace)
     bring_into_view(workspace)
   end, 150)
 end
+
+-- The pinned window resized by hand: once it has stopped changing, it goes
+-- back against the left edge at its new width and the strip is made to match,
+-- so the others have what is left rather than lying under it.
+local seen_width
+local function follow_resize()
+  local window = pinned()
+  local home = window and window.workspace
+  if not window or not window.floating or not ordinary(home) or not stripped[home.id] then
+    seen_width = nil
+    return
+  end
+  local width = window.size.x
+  local settled = seen_width == width
+  seen_width = width
+  local monitor = home.monitor or hl.get_active_monitor()
+  local out_of_place = math.abs(window.at.x - ((monitor and monitor.x or 0) + BORDER)) > 3
+  if not settled or (math.abs(width - pin_width) <= 3 and not out_of_place) then
+    return
+  end
+  pin_width = fitting(width, home)
+  set_strip(home, true)
+  place(window, home)
+  later(function()
+    place(window, home)
+    bring_into_view(home)
+  end, 150)
+end
+
+hl.timer(function()
+  guarded(follow_resize)
+end, { type = "repeat", timeout = 400 })
 
 -- Puts things right after anything that can leave them wrong: the pinned
 -- window minimised, closed or moved, or a workspace come back to.
