@@ -39,10 +39,51 @@ Item {
         title: TitlesModel.clean(title),
         busy: TitlesModel.isBusy(title),
         focused: !!toplevel.activated,
+        hue: root.hueOf(root.slots[address]),
         x: place.x, y: place.y, width: place.width, height: place.height
       }
     }
     return found
+  }
+
+  // Each window keeps a colour of its own for as long as it lives: the slot
+  // it was given when first seen, the lowest one free, so the few windows
+  // open at once are as far apart in colour as can be.
+  property var slots: ({})
+
+  // Slots step round the colour wheel by the golden angle, which keeps any
+  // run of them well apart.
+  function hueOf(slot) {
+    return slot === undefined ? 0.55 : ((slot * 137.508 + 200) % 360) / 360
+  }
+
+  function syncSlots() {
+    var toplevels = Hyprland.toplevels.values
+    var next = {}
+    var taken = {}
+    var changed = false
+    for (var i = 0; i < toplevels.length; i++) {
+      var address = String(toplevels[i].address || "")
+      if (address && root.slots[address] !== undefined) {
+        next[address] = root.slots[address]
+        taken[next[address]] = true
+      }
+    }
+    for (var j = 0; j < toplevels.length; j++) {
+      var fresh = String(toplevels[j].address || "")
+      if (!fresh || next[fresh] !== undefined) continue
+      var slot = 0
+      while (taken[slot]) slot++
+      next[fresh] = slot
+      taken[slot] = true
+      changed = true
+    }
+    if (changed || Object.keys(next).length !== Object.keys(root.slots).length) root.slots = next
+  }
+
+  Connections {
+    target: Hyprland.toplevels
+    function onValuesChanged() { root.syncSlots() }
   }
 
   // Kept the same list while the same windows are on show, so a title or a
@@ -72,6 +113,7 @@ Item {
   Timer { id: askSettled; interval: 450; onTriggered: Hyprland.refreshToplevels() }
 
   Component.onCompleted: {
+    root.syncSlots()
     root.syncAddresses()
     Hyprland.refreshToplevels()
   }

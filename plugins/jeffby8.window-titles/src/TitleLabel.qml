@@ -28,6 +28,11 @@ PanelWindow {
     return null
   }
 
+  readonly property bool focused: !!info && info.focused
+  // The window's own colour: the pill is filled with it while the window has
+  // the focus, and outlined and lettered in it otherwise.
+  readonly property color tint: Qt.hsla(info ? info.hue : 0.55, 0.7, 0.66, 1)
+
   readonly property int padX: Style.space(8)
   readonly property int pillHeight: Style.font.bodySmall + Style.space(8)
   // In from the window's right edge, and how much of the pill stands above
@@ -65,10 +70,9 @@ PanelWindow {
   Rectangle {
     anchors.fill: parent
     radius: height / 2
-    color: window.info && window.info.focused ? Commons.Color.accent : Commons.Color.popups.background
+    color: window.focused ? window.tint : Util.alpha(Commons.Color.background, 0.92)
     border.width: Math.max(1, Style.space(1))
-    border.color: window.info && window.info.focused ? Commons.Color.accent : Commons.Color.popups.border
-    opacity: window.info && window.info.focused ? 1 : 0.8
+    border.color: window.tint
 
     Behavior on color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
 
@@ -96,10 +100,10 @@ PanelWindow {
       text: window.info ? window.info.title : ""
       elide: Text.ElideRight
       maximumLineCount: 1
-      color: window.info && window.info.focused ? Commons.Color.background : Commons.Color.popups.text
+      color: window.focused ? Commons.Color.background : window.tint
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
-      font.bold: !!window.info && window.info.focused
+      font.bold: window.focused
     }
   }
 }
