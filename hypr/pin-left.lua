@@ -1,0 +1,246 @@
+-- Pins a window to the left of its workspace: Super + Shift + V on the focused
+-- window floats it over a strip kept clear down the whole left edge, and the
+-- other windows have the rest. On a scrolling workspace those become one
+-- column at a time, so Super + Left and Right move among them beside the
+-- pinned window. For a video to watch while working. Super + Shift + V again
+-- lets it go, from anywhere.
+--
+-- The window stays on its workspace. One window is pinned at a time.
+
+local TAG = "pinned-left"
+-- A browser window will not go narrower than 500.
+local WIDTH = 500
+local MARGIN = 10
+local BORDER = 2
+local TITLEBAR_HEIGHT = 30
+local USUAL_COLUMN = 0.49
+
+-- Workspace id to true, for those whose left edge is being kept clear.
+local stripped = {}
+-- Workspace id to the width its columns had, as a share of the screen, for
+-- those made one to a screen.
+local widened = {}
+
+local function guarded(action, ...)
+  local ok, problem = pcall(action, ...)
+  if not ok then
+    hl.exec_cmd("omarchy-notification-send 'Pin left' " .. string.format("%q", tostring(problem)))
+  end
+end
+
+local function later(action, wait)
+  hl.timer(function()
+    guarded(action)
+  end, { type = "oneshot", timeout = wait or 80 })
+end
+
+local function target(window)
+  return "address:" .. window.address
+end
+
+local function pinned()
+  for _, window in ipairs(hl.get_windows()) do
+    if window.mapped and o.has_tag(window, TAG) then
+      return window
+    end
+  end
+end
+
+local function tiled(window)
+  return window.mapped and not window.floating and not window.hidden and (window.fullscreen or 0) == 0
+end
+
+local function ordinary(workspace)
+  return workspace and workspace.id and not workspace.special
+end
+
+local function in_view(workspace)
+  local active = hl.get_active_workspace()
+  return ordinary(workspace) and active and active.id == workspace.id
+end
+
+local function tiled_windows(workspace)
+  local found = {}
+  for _, window in ipairs(hl.get_workspace_windows(tostring(workspace.id))) do
+    if tiled(window) then
+      found[#found + 1] = window
+    end
+  end
+  return found
+end
+
+-- A workspace has one rule, and a new one takes the old one's place, so this
+-- says the layout too: without it the workspace falls back to the default.
+local function set_strip(workspace, on)
+  if not ordinary(workspace) or (not on and not stripped[workspace.id]) then
+    return
+  end
+  hl.workspace_rule({
+    workspace = tostring(workspace.id),
+    layout = workspace.tiled_layout,
+    gaps_out = { top = MARGIN, right = MARGIN, bottom = MARGIN, left = on and MARGIN + WIDTH + MARGIN or MARGIN },
+  })
+  stripped[workspace.id] = on or nil
+end
+
+-- Notes how wide the workspace's columns are, as a share of the screen, before
+-- the strip narrows them: the width to give them back.
+local function remember_width(workspace, except)
+  if widened[workspace.id] or workspace.tiled_layout ~= "scrolling" then
+    return
+  end
+  local monitor = workspace.monitor or hl.get_active_monitor()
+  local across = (monitor and monitor.width or 1366) - 48
+  for _, window in ipairs(tiled_windows(workspace)) do
+    if window.address ~= except.address then
+      widened[workspace.id] = math.max(0.2, math.min(1, window.size.x / across))
+      return
+    end
+  end
+end
+
+-- One column to a screen beside the pinned window, or the columns back as wide
+-- as they were. Only the workspace in view can be told.
+local function set_wide(workspace, on)
+  if not in_view(workspace) or workspace.tiled_layout ~= "scrolling" then
+    return
+  end
+  if on then
+    widened[workspace.id] = widened[workspace.id] or USUAL_COLUMN
+    hl.dispatch(hl.dsp.layout("colresize all 1.0"))
+  elseif widened[workspace.id] then
+    hl.dispatch(hl.dsp.layout(string.format("colresize all %.3f", widened[workspace.id])))
+    widened[workspace.id] = nil
+  end
+end
+
+-- The columns do not scroll to suit a change by themselves, and the focused
+-- one is left hanging off an edge: focusing a tiled window brings it into view.
+local function bring_into_view(workspace)
+  if not in_view(workspace) then
+    return
+  end
+  local focused = hl.get_active_window()
+  local window = focused and tiled(focused) and focused or tiled_windows(workspace)[1]
+  if window then
+    hl.dispatch(hl.dsp.focus({ window = target(window) }))
+  end
+end
+
+local function place(window, workspace)
+  local monitor = workspace.monitor or hl.get_active_monitor()
+  local reserved = monitor and monitor.reserved
+  local bar = type(reserved) == "table" and (reserved.top or reserved[2]) or 0
+  -- A floating browser window is given a title bar, drawn above the window.
+  local titlebar = o.has_tag(window, "omarchy-titlebar") and TITLEBAR_HEIGHT or 0
+  -- Edge to edge across the strip, so the columns scrolled off to the left do
+  -- not show beside it.
+  local x = (monitor and monitor.x or 0) + BORDER
+  local width = MARGIN + WIDTH + MARGIN - BORDER * 2 - 4
+  local y = (monitor and monitor.y or 0) + bar + MARGIN + BORDER + titlebar
+  local height = (monitor and monitor.height or 768) - bar - MARGIN * 2 - BORDER * 2 - titlebar
+  local where = target(window)
+
+  hl.dispatch(hl.dsp.window.float({ action = "on", window = where }))
+  hl.dispatch(hl.dsp.window.resize({ x = width, y = height, relative = false, window = where }))
+  hl.dispatch(hl.dsp.window.move({ x = x, y = y, relative = false, window = where }))
+end
+
+local function pin(window, workspace)
+  if not stripped[workspace.id] then
+    remember_width(workspace, window)
+  end
+  set_strip(workspace, true)
+  place(window, workspace)
+  later(function()
+    -- Again once the window has taken its size, which can shift it.
+    place(window, workspace)
+    -- The columns are resized through the focused one, which the pinned
+    -- window, floating, is not.
+    bring_into_view(workspace)
+    set_wide(workspace, true)
+    later(function()
+      bring_into_view(workspace)
+    end, 150)
+  end)
+end
+
+local function release(workspace)
+  set_strip(workspace, false)
+  set_wide(workspace, false)
+  later(function()
+    bring_into_view(workspace)
+  end, 150)
+end
+
+-- Puts things right after anything that can leave them wrong: the pinned
+-- window minimised, closed or moved, or a workspace come back to.
+local function reconcile()
+  local window = pinned()
+  local home = window and window.workspace
+  local at = ordinary(home) and home.id or nil
+
+  for id in pairs(stripped) do
+    if id ~= at then
+      release(hl.get_workspace(tostring(id)))
+    end
+  end
+  local active = hl.get_active_workspace()
+  if active and active.id and active.id ~= at and widened[active.id] then
+    release(active)
+  end
+  if at and not stripped[at] then
+    pin(window, home)
+  end
+end
+
+local function reconcile_soon()
+  later(reconcile)
+end
+
+hl.on("workspace.active", reconcile_soon)
+hl.on("window.move_to_workspace", reconcile_soon)
+hl.on("window.destroy", reconcile_soon)
+
+-- A window opened beside the pinned one comes at the usual width.
+hl.on("window.open", function(window)
+  local workspace = window and window.workspace
+  if ordinary(workspace) and widened[workspace.id] then
+    later(function()
+      set_wide(workspace, true)
+      bring_into_view(workspace)
+    end)
+  end
+end)
+
+local function toggle()
+  local current = pinned()
+  if current then
+    hl.dispatch(hl.dsp.window.tag({ tag = "-" .. TAG, window = target(current) }))
+    hl.dispatch(hl.dsp.window.float({ action = "off", window = target(current) }))
+    if ordinary(current.workspace) then
+      release(current.workspace)
+    end
+    return
+  end
+  local window = hl.get_active_window()
+  if not window or not tiled(window) or not ordinary(window.workspace) then
+    return
+  end
+  hl.dispatch(hl.dsp.window.tag({ tag = "+" .. TAG, window = target(window) }))
+  pin(window, window.workspace)
+end
+
+-- For calling from outside: hyprctl dispatch o.pin_left.toggle.
+o.pin_left = {
+  toggle = function()
+    guarded(toggle)
+  end,
+}
+
+o.bind("SUPER + SHIFT + V", "Pin window to the left", function()
+  guarded(toggle)
+end)
+
+-- A reload of the config forgets the strip: pin again what was pinned.
+later(reconcile, 300)
