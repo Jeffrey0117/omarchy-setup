@@ -4,6 +4,7 @@
 -- column at a time, so Super + Left and Right move among them beside the
 -- pinned window. For a video to watch while working. Resize the pinned window
 -- and the strip follows. Super + Shift + V again lets it go, from anywhere.
+-- Super + D sets how many columns a scrolling workspace shows at once.
 --
 -- The window stays on its workspace. One window is pinned at a time.
 
@@ -20,11 +21,45 @@ local LEAST_BESIDE = 360
 -- How wide the pinned window is. Resizing it changes this: the strip follows.
 local pin_width = MARGIN + WIDTH + MARGIN - BORDER * 2 - 4
 
--- Workspace id to true, for those whose left edge is being kept clear.
+-- Workspace id to its layout, for those whose left edge is being kept clear.
 local stripped = {}
 -- Workspace id to the width its columns had, as a share of the screen, for
 -- those made one to a screen.
 local widened = {}
+
+-- How many columns to a screen each scrolling workspace was asked for with
+-- Super + D, kept apart for with a window pinned and without: "2" and
+-- "2:pinned". Kept in a file, to outlast a reload or a restart.
+local CHOICES = (os.getenv("XDG_STATE_HOME") or (os.getenv("HOME") .. "/.local/state")) .. "/omarchy-setup/columns"
+local chosen = {}
+do
+  local file = io.open(CHOICES, "r")
+  if file then
+    for line in file:lines() do
+      local key, count = line:match("^(%S+)%s+(%d)$")
+      if key then
+        chosen[key] = tonumber(count)
+      end
+    end
+    file:close()
+  end
+end
+
+local function save_choices()
+  local lines = {}
+  for key, count in pairs(chosen) do
+    lines[#lines + 1] = key .. " " .. count
+  end
+  os.execute("mkdir -p '" .. CHOICES:match("^(.*)/[^/]*$") .. "'")
+  local file = io.open(CHOICES, "w")
+  if file then
+    file:write(table.concat(lines, "\n"), "\n")
+    file:close()
+  end
+end
+
+-- A column's share of the screen for so many to fit across it.
+local SHARES = { 1.0, 0.5, 0.3333 }
 
 local function guarded(action, ...)
   local ok, problem = pcall(action, ...)
@@ -85,7 +120,7 @@ local function set_strip(workspace, on)
     layout = workspace.tiled_layout,
     gaps_out = { top = MARGIN, right = MARGIN, bottom = MARGIN, left = on and pin_width + 8 or MARGIN },
   })
-  stripped[workspace.id] = on or nil
+  stripped[workspace.id] = on and workspace.tiled_layout or nil
 end
 
 -- Notes how wide the workspace's columns are, as a share of the screen, before
@@ -110,12 +145,14 @@ local function set_wide(workspace, on)
   if not in_view(workspace) or workspace.tiled_layout ~= "scrolling" then
     return
   end
+  local id = workspace.id
   if on then
-    widened[workspace.id] = widened[workspace.id] or USUAL_COLUMN
-    hl.dispatch(hl.dsp.layout("colresize all 1.0"))
-  elseif widened[workspace.id] then
-    hl.dispatch(hl.dsp.layout(string.format("colresize all %.3f", widened[workspace.id])))
-    widened[workspace.id] = nil
+    widened[id] = widened[id] or USUAL_COLUMN
+    hl.dispatch(hl.dsp.layout("colresize all " .. SHARES[chosen[id .. ":pinned"] or 1]))
+  elseif widened[id] then
+    local share = chosen[tostring(id)] and SHARES[chosen[tostring(id)]] or widened[id]
+    hl.dispatch(hl.dsp.layout(string.format("colresize all %.4f", share)))
+    widened[id] = nil
   end
 end
 
@@ -197,6 +234,20 @@ local function follow_resize()
   local home = window and window.workspace
   if not window or not window.floating or not ordinary(home) or not stripped[home.id] then
     seen_width = nil
+    return
+  end
+  -- The workspace given another layout: its rule was replaced, the strip
+  -- with it.
+  if stripped[home.id] ~= home.tiled_layout then
+    set_strip(home, true)
+    later(function()
+      place(window, home)
+      bring_into_view(home)
+      set_wide(home, true)
+      later(function()
+        bring_into_view(home)
+      end, 150)
+    end, 150)
     return
   end
   local width = window.size.x
@@ -315,10 +366,45 @@ o.rebind("SUPER + RIGHT", "Focus on right window", function()
   guarded(step, "r")
 end)
 
+-- Super + D: one, two or three columns to a screen on a scrolling workspace,
+-- each press the next. Beside a pinned window they share what it leaves.
+local function cycle_columns()
+  local workspace = hl.get_active_workspace()
+  if not ordinary(workspace) then
+    return
+  end
+  if workspace.tiled_layout ~= "scrolling" then
+    hl.exec_cmd("omarchy-notification-send 'Columns' 'Only on a scrolling workspace'")
+    return
+  end
+  local window = pinned()
+  local beside = window and ordinary(window.workspace) and window.workspace.id == workspace.id
+  local key = beside and workspace.id .. ":pinned" or tostring(workspace.id)
+  local count = (chosen[key] or (beside and 1 or 2)) % #SHARES + 1
+  chosen[key] = count
+  save_choices()
+  -- The columns are resized through the focused one.
+  local focused = hl.get_active_window()
+  if not focused or not tiled(focused) then
+    bring_into_view(workspace)
+  end
+  hl.dispatch(hl.dsp.layout("colresize all " .. SHARES[count]))
+  later(function()
+    bring_into_view(workspace)
+  end, 120)
+end
+
+o.bind("SUPER + D", "Columns to a screen: 1, 2, 3", function()
+  guarded(cycle_columns)
+end)
+
 -- For calling from outside: hyprctl dispatch o.pin_left.toggle.
 o.pin_left = {
   toggle = function()
     guarded(toggle)
+  end,
+  columns = function()
+    guarded(cycle_columns)
   end,
   left = function()
     guarded(step, "l")
