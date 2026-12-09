@@ -21,6 +21,10 @@ Item {
   // The focused window's place on the desktop, or null with none focused or
   // one fullscreen.
   property var target: null
+  // The focused window's own colour: the one the window-titles plugin gave
+  // its border, read back from Hyprland. The theme's accent until it is known.
+  property string targetAddress: ""
+  property color tint: Color.accent
 
   // Hyprland events after which the focused window may be another one, or
   // the same one somewhere else.
@@ -51,6 +55,18 @@ Item {
     var old = root.target
     var same = (!old && !found) || (old && found && old.x === found.x && old.y === found.y && old.width === found.width && old.height === found.height)
     if (!same) root.target = found
+
+    var address = ""
+    try { address = String(JSON.parse(json).address || "") } catch (error) { address = "" }
+    root.targetAddress = /^0x[0-9a-fA-F]+$/.test(address) ? address : ""
+    if (!root.targetAddress) root.tint = Color.accent
+    else if (!borderColor.running) borderColor.running = true
+  }
+
+  // Hyprland answers with the colour as "aarrggbb" and an angle.
+  function readTint(text) {
+    var found = /^\s*[0-9a-fA-F]{2}([0-9a-fA-F]{6})\b/.exec(String(text || ""))
+    root.tint = found ? "#" + found[1] : Color.accent
   }
 
   function refresh() {
@@ -78,6 +94,12 @@ Item {
     id: activeWindow
     command: ["hyprctl", "-j", "activewindow"]
     stdout: StdioCollector { onStreamFinished: root.readTarget(text) }
+  }
+
+  Process {
+    id: borderColor
+    command: ["hyprctl", "getprop", "address:" + root.targetAddress, "active_border_color"]
+    stdout: StdioCollector { onStreamFinished: root.readTint(text) }
   }
 
   Process {

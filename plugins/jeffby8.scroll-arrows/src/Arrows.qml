@@ -35,6 +35,8 @@ PanelWindow {
   readonly property int dwellTime: 80
 
   readonly property var target: service ? service.target : null
+  // The focused window's colour, so the arrows read as part of that window.
+  readonly property color tint: service ? service.tint : Commons.Color.accent
   // Whether the focused window is on this screen and has room for the arrows.
   readonly property bool onThisScreen: {
     if (!target || !home) return false
@@ -146,9 +148,9 @@ PanelWindow {
         width: window.buttonSize
         height: window.buttonSize
         radius: Style.cornerRadius
-        color: scrolling ? Commons.Color.accent : Commons.Color.popups.background
-        border.width: Math.max(1, Style.space(1))
-        border.color: Commons.Color.popups.border
+        color: scrolling ? window.tint : Commons.Color.popups.background
+        border.width: Math.max(1, Style.space(2))
+        border.color: window.tint
         opacity: scrolling ? 0.95 : hovered ? 0.85 : 0.4
 
         Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
@@ -158,7 +160,7 @@ PanelWindow {
           textFormat: Text.PlainText
           anchors.centerIn: parent
           text: arrow.modelData.glyph
-          color: arrow.scrolling ? Commons.Color.background : Commons.Color.popups.text
+          color: arrow.scrolling ? Commons.Color.background : window.tint
           font.family: Style.font.family
           font.pixelSize: Style.font.display
         }
