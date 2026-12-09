@@ -8,6 +8,11 @@
 #                                    closed: [ { id, title, name, cwd, ago } ] }
 #   sessions name <id> <name>   Keep a name for a session; empty forgets it
 #   sessions resume <id> <cwd>  Open a terminal there with the session resumed
+#
+# A session sent to the background goes on under a new id, forked from the
+# one its window started with, and the window's own record only points at it
+# (parkedJobId). The conversation is the background one from then on, so that
+# is the session a window is taken to hold, and the one opened again.
 
 set -euo pipefail
 
@@ -40,9 +45,23 @@ case "${1:-list}" in
     cwd=${3:-$HOME}
     [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1
     [[ -d $cwd ]] || cwd=$HOME
+    # A session still running in the background is attached to, not resumed:
+    # resuming would start a second copy from what it last saved.
+    job=""
+    for file in "$CLAUDE_DIR"/sessions/*.json; do
+      [[ -e $file ]] || continue
+      pid=$(basename "$file" .json)
+      [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
+      job=$(jq -r --arg id "$id" 'select(.kind == "bg" and .sessionId == $id) | .jobId // empty' "$file" 2>/dev/null || true)
+      [[ -z $job ]] || break
+    done
+    [[ $job =~ ^[0-9a-f]{1,36}$ ]] || job=""
     # Through an interactive shell, for the `claude` of ~/.bashrc; and a shell
     # is left behind when the session ends.
     cd "$cwd"
+    if [[ -n $job ]]; then
+      exec setsid -f omarchy-launch-terminal --dir="$cwd" -- bash -ic "claude attach $job; exec bash"
+    fi
     exec setsid -f omarchy-launch-terminal --dir="$cwd" -- bash -ic "claude --resume $id; exec bash"
     ;;
 
@@ -53,15 +72,17 @@ case "${1:-list}" in
         [[ -e $file ]] || continue
         pid=$(basename "$file" .json)
         [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
-        jq -c '{ pid, id: .sessionId, kind, cwd: (.cwd // ""), started: ((.startedAt // 0) / 1000 | floor) }' "$file" 2>/dev/null || true
+        jq -c '{ pid, id: .sessionId, kind, cwd: (.cwd // ""), started: ((.startedAt // 0) / 1000 | floor), job: (.jobId // ""), parked: (.parkedJobId // "") }' "$file" 2>/dev/null || true
       done | jq -sc '.'
     )
 
     # Each window's session: the interactive one whose process descends from
-    # the window's.
+    # the window's, or the background one that has been parked from it.
     windows=$(hyprctl clients -j | jq -c '[ .[] | { address, pid } ]')
     open=$(
-      jq -r '.[] | select(.kind == "interactive") | "\(.pid) \(.id)"' <<<"$live" | while read -r pid id; do
+      jq -r '. as $all | .[] | select(.kind == "interactive") | . as $front
+        | (if $front.parked != "" then ($all | map(select(.kind == "bg" and .job == $front.parked)) | first | .id) else null end) as $parked
+        | "\($front.pid) \($parked // $front.id)"' <<<"$live" | while read -r pid id; do
         parent=$pid
         for _ in 1 2 3 4 5 6 7 8; do
           parent=$(awk '{ print $4 }' "/proc/$parent/stat" 2>/dev/null || true)
@@ -81,15 +102,30 @@ case "${1:-list}" in
       done | jq -sc 'add // {}'
     )
 
-    # The newest saved sessions that are not running. A session's file gives
-    # its folder, the title Claude gave it, and failing that what was last
-    # asked.
+    # The newest saved sessions that no window holds: the ones not running,
+    # and the ones running in the background with no window on them. A
+    # session's file gives its folder, the title Claude gave it, and failing
+    # that what was last asked. One that a later session was forked from is
+    # left out: the fork has everything in it and more, and the two look alike.
     now=$(date +%s)
+    recent=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name '*.jsonl' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n $((MOST * 2)))
+    superseded=$(
+      while read -r stamp file; do
+        [[ -n $file ]] || continue
+        parent=$(grep -a -m 1 '"type":"derived-from"' "$file" | jq -r '.sessions[]? | select(.via == "fork") | .id' 2>/dev/null | head -n 1 || true)
+        [[ $parent =~ ^[0-9a-f-]{36}$ ]] || continue
+        older=$(awk -v parent="/$parent.jsonl" -v stamp="$stamp" 'index($2, parent) && $1 < stamp { print 1; exit }' <<<"$recent")
+        [[ -z $older ]] || echo "$parent"
+      done <<<"$recent" | jq -Rsc 'split("\n") | map(select(. != ""))'
+    )
+    held=$(jq -c --argjson live "$live" '[ .[].id ] + [ $live[] | select(.kind == "interactive") | .id ]' <<<"$open")
     closed=$(
-      find "$CLAUDE_DIR/projects" -maxdepth 2 -name '*.jsonl' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n $((MOST * 2)) | while read -r stamp file; do
+      while read -r stamp file; do
+        [[ -n $file ]] || continue
         id=$(basename "$file" .jsonl)
         [[ $id =~ ^[0-9a-f-]{36}$ ]] || continue
-        jq -e --arg id "$id" 'any(.[]; .id == $id)' <<<"$live" >/dev/null && continue
+        jq -e --arg id "$id" 'index($id) != null' <<<"$held" >/dev/null && continue
+        jq -e --arg id "$id" 'index($id) != null' <<<"$superseded" >/dev/null && continue
         title=$(grep -a '"type":"ai-title"' "$file" | tail -n 1 | jq -r '.aiTitle // empty' 2>/dev/null || true)
         if [[ -z $title ]]; then
           title=$(grep -a '"type":"last-prompt"' "$file" | tail -n 1 | jq -r '.lastPrompt // empty' 2>/dev/null || true)
@@ -98,7 +134,7 @@ case "${1:-list}" in
         cwd=$(grep -a -m 1 -o '"cwd":"[^"]*"' "$file" | head -n 1 | sed 's/^"cwd":"//; s/"$//' || true)
         jq -nc --arg id "$id" --arg title "${title:0:80}" --arg cwd "${cwd:-$HOME}" --argjson ago "$((now - ${stamp%.*}))" \
           '{ id: $id, title: $title, cwd: $cwd, ago: $ago }'
-      done | head -n "$MOST" | jq -sc '.'
+      done <<<"$recent" | head -n "$MOST" | jq -sc '.'
     )
 
     jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" --argjson live "$live" --argjson now "$now" '
