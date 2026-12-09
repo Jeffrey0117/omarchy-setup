@@ -19,9 +19,17 @@ local RATIO = 9 / 16
 -- centre.
 local DOCK_WIDTH = 500
 local DOCK_MARGIN = 10
+local TITLEBAR_HEIGHT = 30
 
 local function later(action)
   hl.timer(action, { type = "oneshot", timeout = 80 })
+end
+
+local function guarded(action, ...)
+  local ok, problem = pcall(action, ...)
+  if not ok then
+    hl.exec_cmd("omarchy-notification-send 'Follow window' " .. string.format("%q", tostring(problem)))
+  end
 end
 
 -- The workspaces whose left edge is being kept clear.
@@ -120,20 +128,31 @@ local function dock(window, workspace)
   local bar = type(reserved) == "table" and (reserved.top or reserved[2]) or 0
   local border = 2
   local x = (monitor and monitor.x or 0) + DOCK_MARGIN + border
-  local y = (monitor and monitor.y or 0) + bar + DOCK_MARGIN + border
+  -- A floating browser window is given a title bar, drawn above the window.
+  local titlebar = o.has_tag(window, "omarchy-titlebar") and TITLEBAR_HEIGHT or 0
+  local y = (monitor and monitor.y or 0) + bar + DOCK_MARGIN + border + titlebar
   local where = target(window)
+  -- The whole height of the strip, so nothing shows under it.
+  local height = (monitor and monitor.height or 768) - bar - DOCK_MARGIN * 2 - border * 2 - titlebar
 
   set_strip(workspace, true)
   tag(window, DOCKED, true)
   hl.dispatch(hl.dsp.window.float({ action = "on", window = where }))
-  -- The whole height of the strip, so nothing shows under it.
-  local height = (monitor and monitor.height or 768) - bar - DOCK_MARGIN * 2 - border * 2
   hl.dispatch(hl.dsp.window.resize({ x = DOCK_WIDTH, y = height, relative = false, window = where }))
   hl.dispatch(hl.dsp.window.move({ x = x, y = y, relative = false, window = where }))
   -- Again once the window has taken its size, which can shift it.
   later(function()
     hl.dispatch(hl.dsp.window.move({ x = x, y = y, relative = false, window = where }))
     widen(workspace, true)
+    -- The columns do not scroll to suit the strip by themselves, and the
+    -- focused one is left hanging off the right edge: focusing it again
+    -- brings it into view.
+    hl.timer(function()
+      local focused = hl.get_active_window()
+      if focused and tiled(focused) and focused.workspace and focused.workspace.id == workspace.id then
+        hl.dispatch(hl.dsp.focus({ window = target(focused) }))
+      end
+    end, { type = "oneshot", timeout = 150 })
   end)
 end
 
@@ -200,21 +219,50 @@ local function settle(workspace)
   end)
 end
 
-local function guarded(action, ...)
-  local ok, problem = pcall(action, ...)
-  if not ok then
-    hl.exec_cmd("omarchy-notification-send 'Follow window' " .. string.format("%q", tostring(problem)))
+-- Puts things right after anything that can leave them wrong: the window
+-- minimised, closed, or moved by hand, or a workspace come back to. A strip is
+-- given back when the docked window is no longer in it, and the window docks
+-- or tiles again to suit the workspace it has landed in.
+local function reconcile()
+  local window = follower()
+  local home = window and window.workspace
+  local docked_at = window and docked(window) and home and not home.special and home.id or nil
+  local active = hl.get_active_workspace()
+
+  for id in pairs(stripped) do
+    if id ~= docked_at then
+      set_strip(hl.get_workspace(tostring(id)), false)
+    end
+  end
+  if active and active.id and widened[active.id] and active.id ~= docked_at then
+    widen(active, false)
+  end
+
+  if not window or not home or home.special or not home.id then
+    return
+  end
+  if home.tiled_layout == "scrolling" then
+    if (docked(window) and not stripped[home.id]) or tiled(window) then
+      dock(window, home)
+    end
+  elseif docked(window) then
+    tag(window, DOCKED, false)
+    hl.dispatch(hl.dsp.window.float({ action = "off", window = target(window) }))
   end
 end
 
+local function reconcile_soon()
+  later(function()
+    guarded(reconcile)
+  end)
+end
+
 hl.on("workspace.active", function(workspace)
-  workspace = workspace or hl.get_active_workspace()
-  guarded(settle, workspace)
-  -- Let go of while elsewhere: the columns go back when the workspace is seen.
-  if not follower() then
-    guarded(widen, workspace, false)
-  end
+  guarded(settle, workspace or hl.get_active_workspace())
+  reconcile_soon()
 end)
+hl.on("window.move_to_workspace", reconcile_soon)
+hl.on("window.destroy", reconcile_soon)
 
 -- A window opened beside the docked one comes at the usual width.
 hl.on("window.open", function(window)
