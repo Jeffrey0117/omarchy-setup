@@ -19,14 +19,26 @@ Needs `gcc`, `wayland-scanner` and `pkg-config` (`sudo pacman -S --needed base-d
 | `plugins/jeffby8.window-titles/` | A small label on the middle of the bottom edge of every window with its title and its place among the workspace's windows ("2/3"), each window in a colour of its own and the focused one filled in. A dot marks a Claude Code session at work. `omarchy-shell window-titles toggle` hides or shows them. |
 | `plugins/jeffby8.elsewhen/` | World clock, cloned from Omarchy's Elsewhen and changed. |
 | `plugins/jeffby8.keycaps/` | The modifiers, shortcuts and function keys being pressed, as small keycaps at the bottom middle of the screen; ordinary typing is left out. Off until turned on. Reads the keyboard through `showmethekey-cli` (the `showmethekey` package), which asks for the password each time it starts. |
+| `plugins/jeffby8.bigtype/` | A large input box over the focused window, halfway up the screen, for typing without looking at the bottom of a terminal. It names the window it types into, takes that window's colour, frames it and dims the rest, and shows whether the keys type Chinese or English. Enter pastes the text into the window; Ctrl + Enter pastes and sends. Look and timing: `~/.config/omarchy/bigtype.json`, read live. |
+| `plugins/jeffby8.focus-finger/` | A pointing hand on the top edge of the focused window, when the workspace has more than one. Size, edge and glyph: `~/.config/omarchy/focus-finger.json`, read live. |
+| `hypr/bigtype.lua` | Super + Z (and Super + ') shows the big input box and puts it away. |
 | `hypr/keycaps.lua` | Super + Shift + K turns the keycaps on and off. |
 | `shell.json` | Bar layout. Copied, not linked, since the shell rewrites it; `./save.sh` copies the live one back here. |
 
 `install.sh` links each folder under `plugins/` into `~/.config/omarchy/plugins/`, so editing a plugin edits the repo. The shell does not notice edits made through a link, and caches a plugin's QML once loaded: an edit shows after the shell restarts.
 
+## Big type
+
+- Opens in the Chinese input method every time; Shift switches to English. This relies on Fcitx sharing one state across windows (`ShareInputState=All` under `[Behavior]` in `~/.config/fcitx5/config`), which `install.sh` checks for but does not set.
+- The text goes in by a paste (Shift + Insert), so several lines stay one message. The clipboard's text is put back afterwards; an image on the clipboard is lost.
+- `submitOnEnter: true` in `bigtype.json` makes Enter paste and send, and Ctrl + Enter paste only. `submitDelay` is the gap in seconds between the paste and the Return; under about 0.2 Claude Code takes the Return as part of the paste.
+- The window's colour is the one `jeffby8.window-titles` gave its border, read back from Hyprland; without that plugin the theme's accent is used.
+- Needs `jq`, `wtype`, `wl-clipboard` and Fcitx 5.
+
 ## Scroll arrows
 
 - Hover an arrow to scroll; leave it to stop. Faster toward the far end of each arrow.
 - Speed, delay and position: the numbers at the top of `src/Arrows.qml`.
+- The arrows take the focused window's colour, the one `jeffby8.window-titles` gave its border.
 - `omarchy-shell scroll-arrows toggle` hides or shows them; `refresh` puts them back if a resize left them behind.
 - `scroll-helper` is a small C program that turns a virtual mouse wheel; `helper/build.sh` builds it.

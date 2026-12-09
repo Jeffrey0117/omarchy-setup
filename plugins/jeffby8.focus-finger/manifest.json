@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "jeffby8.focus-finger",
+  "name": "Focus Finger",
+  "version": "1.0.0",
+  "author": "jeffby8",
+  "description": "A pointing hand on the window that has the keyboard",
+  "kinds": ["service"],
+  "entryPoints": { "service": "Main.qml" }
+}

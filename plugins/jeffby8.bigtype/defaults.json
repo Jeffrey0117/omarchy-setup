@@ -1,0 +1,9 @@
+{
+  "fontSize": 52,
+  "boxOpacity": 0.75,
+  "dim": 0.5,
+  "frameWidth": 4,
+  "widthShare": 0.7,
+  "submitDelay": 0.2,
+  "submitOnEnter": false
+}

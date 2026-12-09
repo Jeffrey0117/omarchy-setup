@@ -23,6 +23,10 @@ for plugin in "$repo"/plugins/*/; do
   fi
   ln -sfn "${plugin%/}" "$target"
   [[ -x $plugin/helper/build.sh ]] && "$plugin/helper/build.sh"
+  # A plugin's look is tuned in ~/.config/omarchy/<name>.json, read live;
+  # start it from the plugin's defaults.json where there is none yet.
+  settings="$config/${id#*.}.json"
+  [[ -f $plugin/defaults.json && ! -e $settings ]] && cp "$plugin/defaults.json" "$settings"
   omarchy plugin validate "${plugin%/}"
   omarchy plugin enable "$id" || echo "$id: enable it by hand with: omarchy plugin enable $id"
 done
@@ -37,6 +41,11 @@ for module in "$repo"/hypr/*.lua; do
 done
 hyprctl reload >/dev/null 2>&1 || true
 command -v showmethekey-cli >/dev/null || echo "for Super + Shift + K (keycaps): sudo pacman -S showmethekey"
+for tool in jq wtype wl-copy fcitx5-remote; do
+  command -v "$tool" >/dev/null || echo "for Super + Z (big type): missing $tool"
+done
+grep -q '^ShareInputState=All' "${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/config" 2>/dev/null \
+  || echo "for Super + Z (big type) to open in Chinese: stop Fcitx, add ShareInputState=All under [Behavior] in ~/.config/fcitx5/config, start it again"
 
 if [[ ! -e $config/shell.json ]]; then
   cp "$repo/shell.json" "$config/shell.json"

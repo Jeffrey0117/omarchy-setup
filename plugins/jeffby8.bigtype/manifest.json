@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "jeffby8.bigtype",
+  "name": "Big Type",
+  "version": "1.0.0",
+  "author": "jeffby8",
+  "description": "A large centered input box that sends its text to the focused window",
+  "kinds": ["overlay"],
+  "entryPoints": { "overlay": "BigType.qml" }
+}
