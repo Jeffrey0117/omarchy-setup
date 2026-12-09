@@ -1,0 +1,112 @@
+import QtQuick
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
+import qs.Commons
+
+// Two arrows halfway down the right edge of the focused window. Resting the
+// pointer on one scrolls that window, for a touchpad that scrolls badly. They
+// sit in the window rather than at an edge of the screen so that reaching
+// them never carries the pointer, and the focus with it, into another window.
+// The scrolling itself is done by scroll-helper, a virtual pointer.
+Item {
+  id: root
+
+  property var shell: null
+  property var manifest: null
+
+  // Turned off and on with `omarchy-shell scroll-arrows toggle`.
+  property bool arrowsShown: true
+  property real sentSpeed: 0
+  // The focused window's place on the desktop, or null with none focused or
+  // one fullscreen.
+  property var target: null
+
+  // Hyprland events after which the focused window may be another one, or
+  // the same one somewhere else.
+  readonly property var movingEvents: ["activewindowv2", "openwindow", "closewindow", "movewindowv2", "workspacev2", "focusedmonv2", "fullscreen", "changefloatingmode", "activespecialv2", "configreloaded"]
+
+  // In wheel notches per second.
+  function scrollAt(notchesPerSecond) {
+    var speed = Math.round(notchesPerSecond * 10) / 10
+    if (speed === root.sentSpeed) return
+    if (!helper.running) {
+      if (speed === 0) { root.sentSpeed = 0; return }
+      helper.running = true
+    }
+    root.sentSpeed = speed
+    helper.write(speed + "\n")
+  }
+
+  function readTarget(json) {
+    var found = null
+    try {
+      var info = JSON.parse(json)
+      var usable = info && Array.isArray(info.at) && Array.isArray(info.size) && !(info.fullscreen >= 2)
+      if (usable) found = { x: Number(info.at[0]), y: Number(info.at[1]), width: Number(info.size[0]), height: Number(info.size[1]) }
+      if (found && !(isFinite(found.x) && isFinite(found.y) && found.width > 0 && found.height > 0)) found = null
+    } catch (error) {
+      found = null
+    }
+    var old = root.target
+    var same = (!old && !found) || (old && found && old.x === found.x && old.y === found.y && old.width === found.width && old.height === found.height)
+    if (!same) root.target = found
+  }
+
+  function refresh() {
+    if (!activeWindow.running) activeWindow.running = true
+    else refreshSoon.restart()
+  }
+
+  Component.onCompleted: root.refresh()
+
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      var name = event ? String(event.name) : ""
+      if (root.movingEvents.indexOf(name) < 0) return
+      refreshSoon.restart()
+      // Again once the windows have settled where the layout sends them.
+      refreshSettled.restart()
+    }
+  }
+
+  Timer { id: refreshSoon; interval: 40; onTriggered: root.refresh() }
+  Timer { id: refreshSettled; interval: 450; onTriggered: root.refresh() }
+
+  Process {
+    id: activeWindow
+    command: ["hyprctl", "-j", "activewindow"]
+    stdout: StdioCollector { onStreamFinished: root.readTarget(text) }
+  }
+
+  Process {
+    id: helper
+    command: [Qt.resolvedUrl("../scroll-helper").toString().replace("file://", "")]
+    stdinEnabled: true
+    running: true
+    onExited: root.sentSpeed = 0
+  }
+
+  ShellIpc {
+    target: "scroll-arrows"
+    function toggle(): string { root.arrowsShown = !root.arrowsShown; return root.arrowsShown ? "shown" : "hidden" }
+    function show(): string { root.arrowsShown = true; return "shown" }
+    function hide(): string { root.arrowsShown = false; return "hidden" }
+    function refresh(): string { root.refresh(); return "ok" }
+  }
+
+  Variants {
+    model: Quickshell.screens
+
+    delegate: Component {
+      Arrows {
+        required property var modelData
+
+        screen: modelData
+        home: modelData
+        service: root
+      }
+    }
+  }
+}

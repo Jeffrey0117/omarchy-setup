@@ -1,0 +1,30 @@
+# omarchy-setup
+
+My Omarchy desktop customizations, kept in one place so every machine gets them.
+
+## New machine
+
+```bash
+git clone https://github.com/Jeffrey0117/omarchy-setup.git ~/Projects/omarchy-setup
+~/Projects/omarchy-setup/install.sh
+```
+
+Needs `gcc`, `wayland-scanner` and `pkg-config` (`sudo pacman -S --needed base-devel wayland`).
+
+## What is here
+
+| Path | What |
+|---|---|
+| `plugins/jeffby8.scroll-arrows/` | Two arrows on the right edge of the focused window; hover one to scroll that window. For a bad touchpad. |
+| `plugins/jeffby8.elsewhen/` | World clock, cloned from Omarchy's Elsewhen and changed. |
+| `shell.json` | Bar layout. Copied, not linked, since the shell rewrites it; `./save.sh` copies the live one back here. |
+
+`install.sh` links each folder under `plugins/` into `~/.config/omarchy/plugins/`, so editing a plugin edits the repo.
+
+## Scroll arrows
+
+- Hover an arrow to scroll; leave it to stop. Faster toward the far end of each arrow.
+- Speed, delay and position: the numbers at the top of `src/Arrows.qml`.
+- `omarchy-shell scroll-arrows toggle` hides or shows them; `refresh` puts them back if a resize left them behind.
+- The shell caches a plugin's QML once loaded: an edit shows only after the shell restarts.
+- `scroll-helper` is a small C program that turns a virtual mouse wheel; `helper/build.sh` builds it.

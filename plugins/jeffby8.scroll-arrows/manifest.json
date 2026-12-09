@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "jeffby8.scroll-arrows",
+  "name": "Scroll Arrows",
+  "version": "1.5.0",
+  "author": "jeffby8",
+  "description": "Up and down arrows in the corner of the focused window that scroll it while hovered",
+  "kinds": ["service"],
+  "entryPoints": { "service": "src/Main.qml" }
+}

@@ -1,0 +1,4 @@
+# Built on each machine by install.sh
+plugins/jeffby8.scroll-arrows/scroll-helper
+plugins/jeffby8.scroll-arrows/helper/vp-protocol.c
+plugins/jeffby8.scroll-arrows/helper/vp-protocol.h
