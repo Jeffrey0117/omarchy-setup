@@ -1,7 +1,4 @@
--- Super + U: every Claude Code session open, on any workspace, to pick one and
--- go to it.
-local here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")
-local real = io.popen("readlink -f '" .. here .. "/sessions.lua'"):read("*l")
-local menu = real:match("^(.*)/hypr/[^/]*$") .. "/bin/sessions-menu"
-
-o.bind("SUPER + U", "Claude sessions", menu)
+-- Super + U: every Claude Code session open, on any workspace, each in its
+-- window's colour, to pick one and go to it. The list is the window-titles
+-- plugin's.
+o.bind("SUPER + U", "Claude sessions", "omarchy-shell window-titles sessions")

@@ -211,6 +211,62 @@ Item {
 
   Timer { interval: 1000; running: true; repeat: true; onTriggered: root.watchSessions() }
 
+  // The list of every session, opened with `omarchy-shell window-titles
+  // sessions`. Read afresh each time it opens.
+  property bool sessionsShown: false
+  property var sessionList: []
+
+  function readSessions() {
+    var toplevels = Hyprland.toplevels.values
+    var found = []
+    for (var i = 0; i < toplevels.length; i++) {
+      var toplevel = toplevels[i]
+      var address = String(toplevel.address || "")
+      var title = String(toplevel.title || "")
+      var busy = TitlesModel.isBusy(title)
+      if (!address || !(busy || TitlesModel.isIdle(title))) continue
+      var workspace = toplevel.workspace ? toplevel.workspace.id : 0
+      if (!(workspace > 0)) continue
+      found.push({
+        address: address,
+        title: TitlesModel.clean(title),
+        workspace: workspace,
+        busy: busy,
+        done: !!root.finished[address],
+        hue: root.hueOf(root.slots[address]),
+        focused: !!toplevel.activated
+      })
+    }
+    found.sort(function(a, b) { return a.workspace - b.workspace || (a.address < b.address ? -1 : 1) })
+    return found
+  }
+
+  function goTo(address) {
+    root.sessionsShown = false
+    if (!/^(0x)?[0-9a-fA-F]+$/.test(address)) return
+    var target = address.indexOf("0x") === 0 ? address : "0x" + address
+    Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ window = 'address:" + target + "' })"])
+  }
+
+  LazyLoader {
+    active: root.sessionsShown
+
+    SessionsPanel {
+      service: root
+      sessions: root.sessionList
+      // Starts on the session after the one in use: Enter alone goes on to
+      // the next.
+      chosen: {
+        for (var i = 0; i < root.sessionList.length; i++) {
+          if (root.sessionList[i].focused) return (i + 1) % root.sessionList.length
+        }
+        return 0
+      }
+      onPicked: function(address) { root.goTo(address) }
+      onDismissed: root.sessionsShown = false
+    }
+  }
+
   // Kept the same list while the same windows are on show, so a title or a
   // focus change redraws a label rather than making it anew.
   property var addresses: []
@@ -249,6 +305,12 @@ Item {
     function show(): string { root.titlesShown = true; return "shown" }
     function hide(): string { root.titlesShown = false; return "hidden" }
     function refresh(): string { Hyprland.refreshToplevels(); return "ok" }
+    function sessions(): string {
+      if (!root.sessionsShown) root.sessionList = root.readSessions()
+      root.sessionsShown = !root.sessionsShown
+      return root.sessionsShown ? "shown" : "hidden"
+    }
+    function sessionsState(): string { return JSON.stringify(root.readSessions()) }
     // For looking into a label that is missing or misplaced.
     function state(): string { return JSON.stringify({ addresses: root.addresses, windows: root.windows, toplevels: Hyprland.toplevels.values.length }) }
   }
