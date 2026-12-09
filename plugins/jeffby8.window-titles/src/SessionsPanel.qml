@@ -6,7 +6,8 @@ import qs.Commons as Commons
 
 // Every Claude Code session open, on any workspace, in a list: each in the
 // colour its window's label has, with whether it is at work or waiting. Up and
-// Down choose, Enter goes to the one chosen, Escape leaves.
+// Down choose, Enter goes to the one chosen, R gives it a name of your own,
+// Escape leaves.
 PanelWindow {
   id: panel
 
@@ -17,6 +18,10 @@ PanelWindow {
 
   signal picked(string address)
   signal dismissed()
+  signal renamed(string address, string name)
+
+  // Typing a name for the chosen session.
+  property bool editing: false
 
   readonly property int rowHeight: Style.font.body + Style.font.caption + Style.space(22)
 
@@ -37,7 +42,7 @@ PanelWindow {
     id: card
     anchors.centerIn: parent
     width: Math.min(parent.width - Style.space(40), Style.space(620))
-    height: heading.height + list.height + Style.space(44)
+    height: heading.height + list.height + Style.space(44) + (panel.editing ? editor.height + Style.space(12) : hint.height + Style.space(10))
     color: Util.alpha(Commons.Color.background, 0.97)
     border.width: Math.max(1, Style.space(2))
     border.color: Commons.Color.foreground
@@ -57,7 +62,7 @@ PanelWindow {
 
     Item {
       id: keys
-      focus: true
+      focus: !panel.editing
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
         var count = panel.sessions.length
@@ -70,6 +75,10 @@ PanelWindow {
           panel.chosen = (panel.chosen + 1) % count
         } else if (count && (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab || event.key === Qt.Key_K)) {
           panel.chosen = (panel.chosen + count - 1) % count
+        } else if (count && (event.key === Qt.Key_R || event.key === Qt.Key_F2)) {
+          field.text = panel.sessions[panel.chosen].named ? panel.sessions[panel.chosen].title : ""
+          panel.editing = true
+          field.forceActiveFocus()
         } else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9 && event.key - Qt.Key_1 < count) {
           panel.picked(panel.sessions[event.key - Qt.Key_1].address)
         }
@@ -164,6 +173,66 @@ PanelWindow {
               font.pixelSize: Style.font.caption
               font.bold: row.modelData.busy || row.modelData.done
             }
+          }
+        }
+      }
+    }
+
+    Text {
+      id: hint
+      visible: !panel.editing && panel.sessions.length > 0
+      textFormat: Text.PlainText
+      x: Style.space(20)
+      y: list.y + list.height + Style.space(8)
+      text: "↑↓ 選　Enter 前往　R 改名　Esc 關閉"
+      color: Util.alpha(Commons.Color.foreground, 0.45)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+    }
+
+    // A name of your own for the chosen session, shown on its label and here
+    // in place of the one Claude gave it. Left empty, Claude's comes back.
+    Rectangle {
+      id: editor
+      visible: panel.editing
+      x: Style.space(12)
+      y: list.y + list.height + Style.space(8)
+      width: parent.width - Style.space(24)
+      height: field.height + Style.space(16)
+      color: "transparent"
+      border.width: 1
+      border.color: Commons.Color.foreground
+
+      Text {
+        id: fieldLabel
+        textFormat: Text.PlainText
+        x: Style.space(10)
+        anchors.verticalCenter: parent.verticalCenter
+        text: "改名"
+        color: Util.alpha(Commons.Color.foreground, 0.6)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
+      }
+
+      TextInput {
+        id: field
+        x: fieldLabel.x + fieldLabel.width + Style.space(10)
+        width: parent.width - x - Style.space(10)
+        anchors.verticalCenter: parent.verticalCenter
+        clip: true
+        maximumLength: 60
+        color: Commons.Color.foreground
+        selectionColor: Util.alpha(Commons.Color.foreground, 0.3)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+        Keys.onPressed: function(event) {
+          if (event.key === Qt.Key_Escape) {
+            panel.editing = false
+            event.accepted = true
+          } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            panel.renamed(panel.sessions[panel.chosen].address, field.text.trim())
+            panel.editing = false
+            event.accepted = true
           }
         }
       }

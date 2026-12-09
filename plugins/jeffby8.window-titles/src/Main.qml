@@ -40,7 +40,7 @@ Item {
       var place = { x: Number(ipc.at[0]), y: Number(ipc.at[1]), width: Number(ipc.size[0]), height: Number(ipc.size[1]) }
       if (!address || !(place.width > 0 && place.height > 0)) continue
       found[address] = {
-        title: TitlesModel.clean(title),
+        title: root.names[address] || TitlesModel.clean(title),
         busy: TitlesModel.isBusy(title),
         focused: !!toplevel.activated,
         hue: root.hueOf(root.slots[address]),
@@ -190,7 +190,7 @@ Item {
       if (since && TitlesModel.isIdle(title) && !focused && now - since >= root.worthTelling) {
         nextFinished[address] = true
         changed = true
-        root.tell(address, TitlesModel.clean(title), toplevel.workspace ? toplevel.workspace.id : 0)
+        root.tell(address, root.names[address] || TitlesModel.clean(title), toplevel.workspace ? toplevel.workspace.id : 0)
       } else if (root.finished[address] && !focused) {
         nextFinished[address] = true
       } else if (root.finished[address]) {
@@ -213,6 +213,20 @@ Item {
 
   // The list of every session, opened with `omarchy-shell window-titles
   // sessions`. Read afresh each time it opens.
+  // Names given by hand in the sessions list, by window address: shown in
+  // place of the title Claude gives the session, for as long as the window
+  // and the shell both live.
+  property var names: ({})
+
+  function rename(address, name) {
+    var next = {}
+    for (var key in root.names) next[key] = root.names[key]
+    if (name) next[address] = name
+    else delete next[address]
+    root.names = next
+    root.sessionList = root.readSessions()
+  }
+
   property bool sessionsShown: false
   property var sessionList: []
 
@@ -229,7 +243,8 @@ Item {
       if (!(workspace > 0)) continue
       found.push({
         address: address,
-        title: TitlesModel.clean(title),
+        title: root.names[address] || TitlesModel.clean(title),
+        named: !!root.names[address],
         workspace: workspace,
         busy: busy,
         done: !!root.finished[address],
@@ -263,6 +278,7 @@ Item {
         return 0
       }
       onPicked: function(address) { root.goTo(address) }
+      onRenamed: function(address, name) { root.rename(address, name) }
       onDismissed: root.sessionsShown = false
     }
   }
@@ -310,6 +326,8 @@ Item {
       root.sessionsShown = !root.sessionsShown
       return root.sessionsShown ? "shown" : "hidden"
     }
+    // For trying a name without the keyboard: address, then the name.
+    function rename(address: string, name: string): string { root.rename(address, name); return "ok" }
     function sessionsState(): string { return JSON.stringify(root.readSessions()) }
     // For looking into a label that is missing or misplaced.
     function state(): string { return JSON.stringify({ addresses: root.addresses, windows: root.windows, toplevels: Hyprland.toplevels.values.length }) }
