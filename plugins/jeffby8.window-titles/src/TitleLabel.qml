@@ -29,9 +29,15 @@ PanelWindow {
   }
 
   readonly property bool focused: !!info && info.focused
-  // Which of the workspace's windows this is, and of how many, ahead of the
-  // title: "2/3". Left out of a window that is alone.
-  readonly property string caption: !info ? "" : (info.total > 1 ? info.index + "/" + info.total + "  " : "") + info.title
+  // Which of the workspace's windows this is, and of how many: a dot for each
+  // after the title, this one's drawn long, as the bar shows workspaces. Left
+  // out of a window that is alone; past eight it is written, "9/12".
+  readonly property int steps: info && info.total > 1 && info.total <= 8 ? info.total : 0
+  readonly property string caption: !info ? "" : (info.total > 8 ? info.index + "/" + info.total + "  " : "") + info.title
+  readonly property int stepSize: Style.space(5)
+  readonly property int stepGap: Style.space(4)
+  readonly property int stepLong: Style.space(13)
+  readonly property int stepsRoom: steps ? (steps - 1) * (stepSize + stepGap) + stepLong + Style.space(8) : 0
   // The window's own colour: the pill is filled with it while the window has
   // the focus, and outlined and lettered in it otherwise.
   readonly property color tint: Qt.hsla(info ? info.hue : 0.55, 0.7, 0.66, 1)
@@ -44,7 +50,7 @@ PanelWindow {
   readonly property int lift: Math.round(pillHeight / 2)
   readonly property int maxWidth: info ? Math.max(Style.space(60), Math.min(Style.space(340), info.width - insetRight * 2)) : Style.space(60)
   readonly property int dotRoom: info && info.busy ? dot.width + Style.space(5) : 0
-  readonly property int pillWidth: Math.min(maxWidth, Math.ceil(metrics.advanceWidth) + dotRoom + padX * 2)
+  readonly property int pillWidth: Math.min(maxWidth, Math.ceil(metrics.advanceWidth) + dotRoom + stepsRoom + padX * 2)
 
   readonly property int pillLeft: !info || !home ? 0
     : Math.max(home.x, Math.min(home.x + home.width - pillWidth, info.x + Math.round((info.width - pillWidth) / 2)))
@@ -92,13 +98,37 @@ PanelWindow {
       color: label.color
     }
 
+    Row {
+      visible: window.steps > 0
+      anchors.right: parent.right
+      anchors.rightMargin: window.padX
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: window.stepGap
+
+      Repeater {
+        model: window.steps
+
+        delegate: Rectangle {
+          required property int index
+
+          readonly property bool here: !!window.info && index + 1 === window.info.index
+
+          width: here ? window.stepLong : window.stepSize
+          height: window.stepSize
+          radius: height / 2
+          color: label.color
+          opacity: here ? 1 : 0.4
+        }
+      }
+    }
+
     Text {
       id: label
       textFormat: Text.PlainText
       anchors.left: parent.left
       anchors.leftMargin: window.padX + window.dotRoom
       anchors.right: parent.right
-      anchors.rightMargin: window.padX
+      anchors.rightMargin: window.padX + window.stepsRoom
       anchors.verticalCenter: parent.verticalCenter
       text: window.caption
       elide: Text.ElideRight
