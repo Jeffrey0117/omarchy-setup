@@ -23,7 +23,7 @@ for plugin in "$repo"/plugins/*/; do
   fi
   ln -sfn "${plugin%/}" "$target"
   [[ -x $plugin/helper/build.sh ]] && "$plugin/helper/build.sh"
-  omarchy plugin validate "$target"
+  omarchy plugin validate "${plugin%/}"
   omarchy plugin enable "$id" || echo "$id: enable it by hand with: omarchy plugin enable $id"
 done
 

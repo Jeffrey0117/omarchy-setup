@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "jeffby8.window-tabs",
+  "name": "Window Tabs",
+  "version": "1.0.0",
+  "author": "jeffby8",
+  "description": "The titles of the windows on this workspace, as tabs in the bar",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Window Tabs",
+    "description": "The titles of the windows on this workspace; click one to focus it",
+    "category": "Tools",
+    "aliases": ["tabs", "window titles", "taskbar"],
+    "allowMultiple": false,
+    "defaultSection": "left",
+    "defaults": { "budget": 54 },
+    "schema": [
+      { "key": "budget", "type": "number", "label": "Letters shared between all tabs (a Chinese character counts as two)", "defaultValue": 54 }
+    ]
+  }
+}

@@ -16,6 +16,7 @@ Needs `gcc`, `wayland-scanner` and `pkg-config` (`sudo pacman -S --needed base-d
 | Path | What |
 |---|---|
 | `plugins/jeffby8.scroll-arrows/` | Two arrows on the right edge of the focused window; hover one to scroll that window. For a bad touchpad. |
+| `plugins/jeffby8.window-tabs/` | The titles of the windows on this workspace as tabs in the bar; click one to focus it. A dot marks a Claude Code session at work. |
 | `plugins/jeffby8.elsewhen/` | World clock, cloned from Omarchy's Elsewhen and changed. |
 | `shell.json` | Bar layout. Copied, not linked, since the shell rewrites it; `./save.sh` copies the live one back here. |
 
