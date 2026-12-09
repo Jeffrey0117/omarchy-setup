@@ -72,17 +72,29 @@ case "${1:-list}" in
         [[ -e $file ]] || continue
         pid=$(basename "$file" .json)
         [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
-        jq -c '{ pid, id: .sessionId, kind, cwd: (.cwd // ""), started: ((.startedAt // 0) / 1000 | floor), job: (.jobId // ""), parked: (.parkedJobId // "") }' "$file" 2>/dev/null || true
+        jq -c '{ pid, id: .sessionId, kind, cwd: (.cwd // ""), started: ((.startedAt // 0) / 1000 | floor), job: (.jobId // ""), parked: (.parkedJobId // ""), title: (.name // "") }' "$file" 2>/dev/null || true
       done | jq -sc '.'
     )
 
     # Each window's session: the interactive one whose process descends from
-    # the window's, or the background one that has been parked from it.
+    # the window's, or the background one that has been parked from it or is
+    # attached to there.
     windows=$(hyprctl clients -j | jq -c '[ .[] | { address, pid } ]')
+    # A terminal running `claude attach <job>` shows a background session
+    # without a record of its own: its process is found by its command line.
+    attached=$(
+      ps -eo pid=,args= | awk '$2 ~ /(^|\/)claude$/ && $3 == "attach" && NF == 4 { print $1, $4 }' | while read -r pid job; do
+        id=$(jq -r --arg job "$job" 'first(.[] | select(.kind == "bg" and .job == $job) | .id) // empty' <<<"$live")
+        [[ -z $id ]] || echo "$pid $id"
+      done
+    )
     open=$(
-      jq -r '. as $all | .[] | select(.kind == "interactive") | . as $front
-        | (if $front.parked != "" then ($all | map(select(.kind == "bg" and .job == $front.parked)) | first | .id) else null end) as $parked
-        | "\($front.pid) \($parked // $front.id)"' <<<"$live" | while read -r pid id; do
+      {
+        jq -r '. as $all | .[] | select(.kind == "interactive") | . as $front
+          | (if $front.parked != "" then ($all | map(select(.kind == "bg" and .job == $front.parked)) | first | .id) else null end) as $parked
+          | "\($front.pid) \($parked // $front.id)"' <<<"$live"
+        [[ -z $attached ]] || echo "$attached"
+      } | while read -r pid id; do
         parent=$pid
         for _ in 1 2 3 4 5 6 7 8; do
           parent=$(awk '{ print $4 }' "/proc/$parent/stat" 2>/dev/null || true)
@@ -137,10 +149,14 @@ case "${1:-list}" in
       done <<<"$recent" | head -n "$MOST" | jq -sc '.'
     )
 
+    # A window on a background session has no title of its own, the terminal
+    # saying only "foot", so the session's own title names it until one is
+    # given by hand.
     jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" --argjson live "$live" --argjson now "$now" '
       {
         open: ($open | with_entries(.value as $session | ($live | map(select(.id == $session.id)) | first) as $running
-          | .value = { id: $session.id, last: $session.last, name: ($names[$session.id] // ""),
+          | .value = { id: $session.id, last: $session.last,
+                       name: ($names[$session.id] // (if $running.kind == "bg" then ($running.title // "") else "" end)),
                        cwd: ($running.cwd // ""), age: ($now - ($running.started // $now)) })),
         closed: ($closed | map(. + { name: ($names[.id] // "") }))
       }'

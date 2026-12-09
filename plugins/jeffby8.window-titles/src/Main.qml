@@ -315,7 +315,10 @@ Item {
       var address = String(toplevel.address || "")
       var title = String(toplevel.title || "")
       var busy = TitlesModel.isBusy(title)
-      if (!address || !(busy || TitlesModel.isIdle(title))) continue
+      // A session is known by the mark it puts in its window's title, or by
+      // the helper having found one there: a window attached to a session in
+      // the background carries no mark.
+      if (!address || !(busy || TitlesModel.isIdle(title) || root.sessionOf(address))) continue
       var workspace = toplevel.workspace ? toplevel.workspace.id : 0
       if (!(workspace > 0)) continue
       found.push({
