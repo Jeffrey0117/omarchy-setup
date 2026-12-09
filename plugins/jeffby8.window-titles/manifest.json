@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "jeffby8.window-titles",
+  "name": "Window Titles",
+  "version": "1.0.0",
+  "author": "jeffby8",
+  "description": "A small label on the top edge of every window with its title",
+  "kinds": ["service"],
+  "entryPoints": { "service": "src/Main.qml" }
+}

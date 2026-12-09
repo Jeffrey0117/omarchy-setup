@@ -1,0 +1,105 @@
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+import qs.Commons
+import qs.Commons as Commons
+
+// One window's label: a pill sitting on the window's top edge, at its right
+// end, half over the gap above. Only to be looked at: it takes no clicks, so
+// nothing under it is out of reach.
+PanelWindow {
+  id: window
+
+  property var service: null
+  property string address: ""
+
+  readonly property var info: service && service.windows[address] ? service.windows[address] : null
+  // The screen the window's middle is on.
+  readonly property var home: {
+    if (!info) return null
+    var centerX = info.x + info.width / 2
+    var centerY = info.y + info.height / 2
+    var screens = Quickshell.screens
+    for (var i = 0; i < screens.length; i++) {
+      var candidate = screens[i]
+      if (centerX >= candidate.x && centerX < candidate.x + candidate.width
+          && centerY >= candidate.y && centerY < candidate.y + candidate.height) return candidate
+    }
+    return null
+  }
+
+  readonly property int padX: Style.space(8)
+  readonly property int pillHeight: Style.font.bodySmall + Style.space(8)
+  // In from the window's right edge, and how much of the pill stands above
+  // the window's top.
+  readonly property int insetRight: Style.space(14)
+  readonly property int lift: Math.round(pillHeight / 2)
+  readonly property int maxWidth: info ? Math.max(Style.space(60), Math.min(Style.space(340), info.width - insetRight * 2)) : Style.space(60)
+  readonly property int dotRoom: info && info.busy ? dot.width + Style.space(5) : 0
+  readonly property int pillWidth: Math.min(maxWidth, Math.ceil(metrics.advanceWidth) + dotRoom + padX * 2)
+
+  readonly property int pillLeft: !info || !home ? 0
+    : Math.max(home.x, Math.min(home.x + home.width - pillWidth, info.x + info.width - insetRight - pillWidth))
+  readonly property int pillTop: !info || !home ? 0
+    : Math.max(home.y, Math.min(home.y + home.height - pillHeight, info.y - lift))
+
+  screen: home
+  visible: !!service && service.titlesShown && !!info && !!home && info.title !== ""
+  color: "transparent"
+  implicitWidth: pillWidth
+  implicitHeight: pillHeight
+  anchors { left: true; top: true }
+  margins { left: window.pillLeft - (home ? home.x : 0); top: window.pillTop - (home ? home.y : 0) }
+  exclusionMode: ExclusionMode.Ignore
+  WlrLayershell.layer: WlrLayer.Top
+  WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+  WlrLayershell.namespace: "window-titles"
+  mask: Region {}
+
+  TextMetrics {
+    id: metrics
+    font: label.font
+    text: window.info ? window.info.title : ""
+  }
+
+  Rectangle {
+    anchors.fill: parent
+    radius: height / 2
+    color: window.info && window.info.focused ? Commons.Color.accent : Commons.Color.popups.background
+    border.width: Math.max(1, Style.space(1))
+    border.color: window.info && window.info.focused ? Commons.Color.accent : Commons.Color.popups.border
+    opacity: window.info && window.info.focused ? 1 : 0.8
+
+    Behavior on color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+
+    // A Claude Code session at work.
+    Rectangle {
+      id: dot
+      visible: !!window.info && window.info.busy
+      width: Style.space(6)
+      height: width
+      radius: width / 2
+      anchors.left: parent.left
+      anchors.leftMargin: window.padX
+      anchors.verticalCenter: parent.verticalCenter
+      color: label.color
+    }
+
+    Text {
+      id: label
+      textFormat: Text.PlainText
+      anchors.left: parent.left
+      anchors.leftMargin: window.padX + window.dotRoom
+      anchors.right: parent.right
+      anchors.rightMargin: window.padX
+      anchors.verticalCenter: parent.verticalCenter
+      text: window.info ? window.info.title : ""
+      elide: Text.ElideRight
+      maximumLineCount: 1
+      color: window.info && window.info.focused ? Commons.Color.background : Commons.Color.popups.text
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+      font.bold: !!window.info && window.info.focused
+    }
+  }
+}

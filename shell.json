@@ -14,10 +14,6 @@
         },
         {
           "id": "omarchy.workspaces"
-        },
-        {
-          "id": "jeffby8.window-tabs",
-          "budget": 54
         }
       ],
       "centerBegin": [
@@ -110,6 +106,9 @@
     },
     {
       "id": "jeffby8.bigtype"
+    },
+    {
+      "id": "jeffby8.window-titles"
     }
   ]
 }
