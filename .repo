@@ -1,0 +1,25 @@
+{
+  "repo": 1,
+  "name": "omarchy-setup",
+  "what": "My Omarchy desktop customizations (shell plugins, Hyprland keybindings and the bar layout), kept in one place so every machine gets them.",
+  "kind": "tool",
+  "work": {
+    "guide": "README.md",
+    "run": "./install.sh",
+    "deploy": "git push, then git pull and ./install.sh on each machine"
+  },
+  "offers": [
+    {
+      "id": "install",
+      "what": "Link every plugin and Hyprland module into this machine's config, build what needs building and enable the plugins. Run on a new machine, and again after a pull.",
+      "how": "cli",
+      "cli": "./install.sh"
+    },
+    {
+      "id": "save_bar_layout",
+      "what": "Copy this machine's bar layout (shell.json) into the repo, to commit after changing the bar.",
+      "how": "cli",
+      "cli": "./save.sh"
+    }
+  ]
+}
