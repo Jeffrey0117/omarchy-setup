@@ -52,7 +52,7 @@ PanelWindow {
     : Math.max(home.y, Math.min(home.y + home.height - pillHeight, info.y + info.height - pillHeight + lift))
 
   screen: home
-  visible: !!service && service.titlesShown && !!info && !!home && info.title !== ""
+  visible: !!service && service.titlesShown && !!info && !!home && info.title !== "" && !info.covered
   color: "transparent"
   implicitWidth: pillWidth
   implicitHeight: pillHeight

@@ -27,6 +27,7 @@ Item {
     // Each workspace's windows, to number them as they lie: left to right,
     // then top to bottom. One scrolled off the screen still counts.
     var rows = {}
+    var floats = {}
     var toplevels = Hyprland.toplevels.values
     for (var i = 0; i < toplevels.length; i++) {
       var toplevel = toplevels[i]
@@ -45,9 +46,19 @@ Item {
         hue: root.hueOf(root.slots[address]),
         index: 1,
         total: 1,
+        floating: !!ipc.floating,
+        covered: false,
         x: place.x, y: place.y, width: place.width, height: place.height
       }
+      // A floating window lies over the tiled ones rather than among them: it
+      // is not numbered with them, and what it hides has no label.
       var workspace = toplevel.workspace.id
+      if (found[address].floating) {
+        if (!floats[workspace]) floats[workspace] = []
+        floats[workspace].push(address)
+        found[address].total = 0
+        continue
+      }
       if (!rows[workspace]) rows[workspace] = []
       rows[workspace].push(address)
     }
@@ -59,9 +70,21 @@ Item {
         if (a.y !== b.y) return a.y - b.y
         return left < right ? -1 : 1
       })
+      var over = floats[id] || []
       for (var n = 0; n < row.length; n++) {
-        found[row[n]].index = n + 1
-        found[row[n]].total = row.length
+        var tile = found[row[n]]
+        tile.index = n + 1
+        tile.total = row.length
+        var centerX = tile.x + tile.width / 2
+        var centerY = tile.y + tile.height / 2
+        for (var f = 0; f < over.length; f++) {
+          var top = found[over[f]]
+          var under = centerX >= top.x && centerX <= top.x + top.width && centerY >= top.y && centerY <= top.y + top.height
+          // Scrolled off past a window pinned to the left edge: its label
+          // would be drawn at that edge, on the pinned window's own.
+          var behind = centerX < top.x && top.x < 40
+          if (under || behind) tile.covered = true
+        }
       }
     }
     return found
