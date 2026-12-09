@@ -32,14 +32,6 @@ Item {
   // that way, as a tap on Super is.
   property string loneModifier: ""
 
-  function held() {
-    var names = {}
-    for (var name in root.holding) {
-      if (Object.keys(root.holding[name]).length > 0) names[name] = true
-    }
-    return names
-  }
-
   function show(caps) {
     var list = root.entries.slice()
     var last = list.length > 0 ? list[list.length - 1] : null
@@ -65,13 +57,13 @@ Item {
       if (event.pressed) root.loneModifier = event.key
       else if (root.loneModifier === event.key) {
         root.loneModifier = ""
-        root.show([Keys.label(modifier)])
+        root.show([Keys.label(event.key)])
       }
       return
     }
     if (!event.pressed) return
     root.loneModifier = ""
-    root.show(Keys.chord(root.held(), event.key))
+    root.show(Keys.chord(root.holding, event.key))
   }
 
   function readLine(line) {

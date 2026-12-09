@@ -53,25 +53,47 @@ function cap(keyName, shifted) {
   return { text: rest.charAt(0).toUpperCase() + rest.slice(1).replace(/_/g, " "), shifts: false }
 }
 
-// The caps to show for a key pressed while these modifiers are held: Ctrl,
-// then Alt, Shift and Super, then the key. Shift alone with a key it changes
-// is not a cap of its own: the key shows what it types, "!" for Shift + 1.
-function chord(held, keyName) {
+// A modifier's cap says which side it is on, "L Shift" or "R Shift", so the
+// one pressed can be told; the Super key has no side worth telling.
+function sideOf(keyName) {
+  var name = String(keyName || "")
+  if (name.indexOf("KEY_LEFT") === 0) return "L"
+  if (name.indexOf("KEY_RIGHT") === 0) return "R"
+  return ""
+}
+
+function label(keyName) {
+  var name = modifierOf[keyName]
+  if (!name) return ""
+  var side = name === "super" ? "" : sideOf(keyName)
+  return (side ? side + " " : "") + modifierLabel[name]
+}
+
+// The cap for a modifier held by these keys: sided when one side holds it,
+// plain when both do.
+function heldLabel(name, holders) {
+  var keys = Object.keys(holders || {})
+  if (keys.length === 1) return label(keys[0])
+  return modifierLabel[name]
+}
+
+// The caps to show for a key pressed while modifiers are held, `holding`
+// giving for each modifier the keys that hold it: Ctrl, then Alt, Shift and
+// Super, then the key. Shift alone with a key it changes is not a cap of its
+// own: the key shows what it types, "!" for Shift + 1.
+function chord(holding, keyName) {
   var mods = []
   for (var i = 0; i < modifierOrder.length; i++) {
-    if (held[modifierOrder[i]]) mods.push(modifierOrder[i])
+    var holders = holding ? holding[modifierOrder[i]] : null
+    if (holders && Object.keys(holders).length > 0) mods.push(modifierOrder[i])
   }
   var onlyShift = mods.length === 1 && mods[0] === "shift"
   var plain = cap(keyName, false)
   if (onlyShift && plain.shifts) return [cap(keyName, true).text]
   var caps = []
-  for (var j = 0; j < mods.length; j++) caps.push(modifierLabel[mods[j]])
+  for (var j = 0; j < mods.length; j++) caps.push(heldLabel(mods[j], holding[mods[j]]))
   caps.push(plain.text)
   return caps
-}
-
-function label(modifierName) {
-  return modifierLabel[modifierName] || ""
 }
 
 // One line from showmethekey-cli: a key going down or up, or null for
