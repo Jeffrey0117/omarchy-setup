@@ -1,0 +1,109 @@
+#!/bin/bash
+
+# What the sessions list needs to know about Claude Code's sessions, read from
+# Claude Code's own files, and the names given by hand, kept by session so
+# they outlast the window.
+#
+#   sessions list            JSON: { open: { <window address>: { id, name } },
+#                                    closed: [ { id, title, name, cwd, ago } ] }
+#   sessions name <id> <name>   Keep a name for a session; empty forgets it
+#   sessions resume <id> <cwd>  Open a terminal there with the session resumed
+
+set -euo pipefail
+
+CLAUDE_DIR="$HOME/.claude"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-setup"
+NAMES="$STATE_DIR/session-names.json"
+# How many closed sessions the list offers, newest first.
+MOST=25
+
+names() {
+  if [[ -s $NAMES ]] && jq -e 'type == "object"' "$NAMES" >/dev/null 2>&1; then
+    cat "$NAMES"
+  else
+    echo '{}'
+  fi
+}
+
+case "${1:-list}" in
+  name)
+    id=${2:-}
+    name=${3:-}
+    [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1
+    mkdir -p "$STATE_DIR"
+    names | jq --arg id "$id" --arg name "$name" 'if $name == "" then del(.[$id]) else .[$id] = $name end' >"$NAMES.new"
+    mv "$NAMES.new" "$NAMES"
+    ;;
+
+  resume)
+    id=${2:-}
+    cwd=${3:-$HOME}
+    [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1
+    [[ -d $cwd ]] || cwd=$HOME
+    # Through an interactive shell, for the `claude` of ~/.bashrc; and a shell
+    # is left behind when the session ends.
+    cd "$cwd"
+    exec setsid -f omarchy-launch-terminal --dir="$cwd" -- bash -ic "claude --resume $id; exec bash"
+    ;;
+
+  list)
+    # The sessions running now: whose process is alive.
+    live=$(
+      for file in "$CLAUDE_DIR"/sessions/*.json; do
+        [[ -e $file ]] || continue
+        pid=$(basename "$file" .json)
+        [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
+        jq -c '{ pid, id: .sessionId, kind }' "$file" 2>/dev/null || true
+      done | jq -sc '.'
+    )
+
+    # Each window's session: the interactive one whose process descends from
+    # the window's.
+    windows=$(hyprctl clients -j | jq -c '[ .[] | { address, pid } ]')
+    open=$(
+      jq -r '.[] | select(.kind == "interactive") | "\(.pid) \(.id)"' <<<"$live" | while read -r pid id; do
+        parent=$pid
+        for _ in 1 2 3 4 5 6 7 8; do
+          parent=$(awk '{ print $4 }' "/proc/$parent/stat" 2>/dev/null || true)
+          [[ -n $parent && $parent -gt 1 ]] || break
+          address=$(jq -r --argjson pid "$parent" 'first(.[] | select(.pid == $pid) | .address) // empty' <<<"$windows")
+          if [[ -n $address ]]; then
+            jq -nc --arg address "$address" --arg id "$id" '{ ($address): $id }'
+            break
+          fi
+        done
+      done | jq -sc 'add // {}'
+    )
+
+    # The newest saved sessions that are not running. A session's file gives
+    # its folder, the title Claude gave it, and failing that what was last
+    # asked.
+    now=$(date +%s)
+    closed=$(
+      find "$CLAUDE_DIR/projects" -maxdepth 2 -name '*.jsonl' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n $((MOST * 2)) | while read -r stamp file; do
+        id=$(basename "$file" .jsonl)
+        [[ $id =~ ^[0-9a-f-]{36}$ ]] || continue
+        jq -e --arg id "$id" 'any(.[]; .id == $id)' <<<"$live" >/dev/null && continue
+        title=$(grep -a '"type":"ai-title"' "$file" | tail -n 1 | jq -r '.aiTitle // empty' 2>/dev/null || true)
+        if [[ -z $title ]]; then
+          title=$(grep -a '"type":"last-prompt"' "$file" | tail -n 1 | jq -r '.lastPrompt // empty' 2>/dev/null || true)
+        fi
+        [[ -n $title ]] || continue
+        cwd=$(grep -a -m 1 -o '"cwd":"[^"]*"' "$file" | head -n 1 | sed 's/^"cwd":"//; s/"$//' || true)
+        jq -nc --arg id "$id" --arg title "${title:0:80}" --arg cwd "${cwd:-$HOME}" --argjson ago "$((now - ${stamp%.*}))" \
+          '{ id: $id, title: $title, cwd: $cwd, ago: $ago }'
+      done | head -n "$MOST" | jq -sc '.'
+    )
+
+    jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" '
+      {
+        open: ($open | with_entries(.value = { id: .value, name: ($names[.value] // "") })),
+        closed: ($closed | map(. + { name: ($names[.id] // "") }))
+      }'
+    ;;
+
+  *)
+    echo "Usage: sessions [list | name <id> <name> | resume <id> <cwd>]" >&2
+    exit 1
+    ;;
+esac

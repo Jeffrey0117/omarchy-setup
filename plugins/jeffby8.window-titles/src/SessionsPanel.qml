@@ -12,18 +12,20 @@ PanelWindow {
   id: panel
 
   property var service: null
-  // { address, title, workspace, busy, done, hue }
+  // { closed, address, id, title, named, where, busy, done, hue }: the open
+  // ones, then the ones closed lately, which Enter opens again.
   property var sessions: []
   property int chosen: 0
 
-  signal picked(string address)
+  signal picked(var session)
   signal dismissed()
-  signal renamed(string address, string name)
+  signal renamed(var session, string name)
 
   // Typing a name for the chosen session.
   property bool editing: false
 
   readonly property int rowHeight: Style.font.body + Style.font.caption + Style.space(22)
+  readonly property int mostRows: 9
 
   color: "transparent"
   anchors { top: true; bottom: true; left: true; right: true }
@@ -69,7 +71,7 @@ PanelWindow {
         if (event.key === Qt.Key_Escape) {
           panel.dismissed()
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-          if (count) panel.picked(panel.sessions[panel.chosen].address)
+          if (count) panel.picked(panel.sessions[panel.chosen])
           else panel.dismissed()
         } else if (count && (event.key === Qt.Key_Down || event.key === Qt.Key_Tab || event.key === Qt.Key_J)) {
           panel.chosen = (panel.chosen + 1) % count
@@ -80,28 +82,34 @@ PanelWindow {
           panel.editing = true
           field.forceActiveFocus()
         } else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9 && event.key - Qt.Key_1 < count) {
-          panel.picked(panel.sessions[event.key - Qt.Key_1].address)
+          panel.picked(panel.sessions[event.key - Qt.Key_1])
         }
         event.accepted = true
       }
     }
 
-    Column {
+    ListView {
       id: list
       x: Style.space(12)
       y: heading.y + heading.height + Style.space(12)
       width: parent.width - Style.space(24)
+      height: Math.min(panel.sessions.length, panel.mostRows) * panel.rowHeight
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      model: panel.sessions
+      currentIndex: panel.chosen
+      highlightFollowsCurrentItem: true
+      highlightMoveDuration: 0
+      highlight: Item {}
 
-      Repeater {
-        model: panel.sessions
-
-        delegate: Rectangle {
+      delegate: Rectangle {
           id: row
 
           required property var modelData
           required property int index
 
-          readonly property color tint: Qt.hsla(modelData.hue, 0.7, 0.66, 1)
+          // A closed session has no window, and so no colour.
+          readonly property color tint: modelData.closed ? Util.alpha(Commons.Color.foreground, 0.62) : Qt.hsla(modelData.hue, 0.7, 0.66, 1)
           readonly property bool here: index === panel.chosen
 
           width: list.width
@@ -112,7 +120,7 @@ PanelWindow {
             anchors.fill: parent
             hoverEnabled: true
             onEntered: panel.chosen = row.index
-            onClicked: panel.picked(row.modelData.address)
+            onClicked: panel.picked(row.modelData)
           }
 
           // The window's colour down the row's left edge.
@@ -144,7 +152,7 @@ PanelWindow {
             textFormat: Text.PlainText
             x: name.x
             y: name.y + name.height + Style.space(3)
-            text: "工作區 " + row.modelData.workspace
+            text: row.modelData.where
             color: Util.alpha(Commons.Color.foreground, 0.6)
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
@@ -167,7 +175,7 @@ PanelWindow {
               id: stateText
               textFormat: Text.PlainText
               anchors.centerIn: parent
-              text: row.modelData.busy ? "在跑" : row.modelData.done ? "✓ 做完了" : "等你"
+              text: row.modelData.closed ? "已關閉" : row.modelData.busy ? "在跑" : row.modelData.done ? "✓ 做完了" : "等你"
               color: row.modelData.busy ? Commons.Color.background : row.tint
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
@@ -175,7 +183,6 @@ PanelWindow {
             }
           }
         }
-      }
     }
 
     Text {
@@ -184,7 +191,7 @@ PanelWindow {
       textFormat: Text.PlainText
       x: Style.space(20)
       y: list.y + list.height + Style.space(8)
-      text: "↑↓ 選　Enter 前往　R 改名　Esc 關閉"
+      text: "↑↓ 選　Enter 前往，已關閉的會重開　R 改名　Esc 關閉"
       color: Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
@@ -230,7 +237,7 @@ PanelWindow {
             panel.editing = false
             event.accepted = true
           } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            panel.renamed(panel.sessions[panel.chosen].address, field.text.trim())
+            panel.renamed(panel.sessions[panel.chosen], field.text.trim())
             panel.editing = false
             event.accepted = true
           }

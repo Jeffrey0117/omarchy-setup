@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import qs.Commons
 import "TitlesModel.js" as TitlesModel
 
@@ -213,23 +214,77 @@ Item {
 
   // The list of every session, opened with `omarchy-shell window-titles
   // sessions`. Read afresh each time it opens.
-  // Names given by hand in the sessions list, by window address: shown in
-  // place of the title Claude gives the session, for as long as the window
-  // and the shell both live.
-  property var names: ({})
+  // What Claude Code's own files say, read by the helper: which session each
+  // window holds, the names given by hand, and the sessions closed lately.
+  // { open: { address: { id, name } }, closed: [ { id, title, name, cwd, ago } ] }
+  property var known: ({ open: ({}), closed: [] })
+  readonly property string helper: Qt.resolvedUrl("../helper/sessions").toString().replace("file://", "")
+  // Open the list once the helper has answered.
+  property bool showWhenRead: false
 
-  function rename(address, name) {
-    var next = {}
-    for (var key in root.names) next[key] = root.names[key]
-    if (name) next[address] = name
-    else delete next[address]
-    root.names = next
-    root.sessionList = root.readSessions()
+  // A window's name given by hand, kept by its session so it outlasts the
+  // window. Before the helper has matched a window to its session, by address.
+  property var unmatched: ({})
+  readonly property var names: {
+    var found = {}
+    for (var address in root.unmatched) found[address] = root.unmatched[address]
+    var open = root.known.open || {}
+    for (var key in open) {
+      var plain = key.indexOf("0x") === 0 ? key.slice(2) : key
+      if (open[key].name) { found[key] = open[key].name; found[plain] = open[key].name }
+    }
+    return found
   }
+
+  function sessionOf(address) {
+    var open = root.known.open || {}
+    var entry = open[address] || open["0x" + address]
+    return entry ? entry.id : ""
+  }
+
+  function rename(session, name) {
+    if (session.id) {
+      Quickshell.execDetached([root.helper, "name", session.id, name])
+    } else if (session.address) {
+      var next = {}
+      for (var key in root.unmatched) next[key] = root.unmatched[key]
+      if (name) next[session.address] = name
+      else delete next[session.address]
+      root.unmatched = next
+    }
+    readSoon.restart()
+  }
+
+  Process {
+    id: lister
+    command: [root.helper, "list"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var parsed = JSON.parse(text)
+          if (parsed && parsed.open && parsed.closed) root.known = parsed
+        } catch (error) {}
+        if (root.sessionsShown || root.showWhenRead) root.sessionList = root.readSessions()
+        if (root.showWhenRead) { root.showWhenRead = false; root.sessionsShown = true }
+      }
+    }
+  }
+  function readKnown() { if (!lister.running) lister.running = true }
+  Timer { id: readSoon; interval: 250; onTriggered: root.readKnown() }
+  // A session started in a window is known a little after the window opens.
+  Timer { interval: 20000; running: true; repeat: true; onTriggered: root.readKnown() }
 
   property bool sessionsShown: false
   property var sessionList: []
 
+  function agoText(seconds) {
+    if (seconds < 3600) return Math.max(1, Math.round(seconds / 60)) + " 分鐘前"
+    if (seconds < 86400) return Math.round(seconds / 3600) + " 小時前"
+    return Math.round(seconds / 86400) + " 天前"
+  }
+
+  // The sessions open, by workspace, then the ones closed lately, newest
+  // first.
   function readSessions() {
     var toplevels = Hyprland.toplevels.values
     var found = []
@@ -242,9 +297,12 @@ Item {
       var workspace = toplevel.workspace ? toplevel.workspace.id : 0
       if (!(workspace > 0)) continue
       found.push({
+        closed: false,
         address: address,
+        id: root.sessionOf(address),
         title: root.names[address] || TitlesModel.clean(title),
         named: !!root.names[address],
+        where: "工作區 " + workspace,
         workspace: workspace,
         busy: busy,
         done: !!root.finished[address],
@@ -253,7 +311,38 @@ Item {
       })
     }
     found.sort(function(a, b) { return a.workspace - b.workspace || (a.address < b.address ? -1 : 1) })
+    var closed = root.known.closed || []
+    var home = Quickshell.env("HOME") || ""
+    for (var c = 0; c < closed.length; c++) {
+      var past = closed[c]
+      var folder = String(past.cwd || "")
+      if (home && folder.indexOf(home) === 0) folder = "~" + folder.slice(home.length)
+      found.push({
+        closed: true,
+        address: "",
+        id: past.id,
+        cwd: String(past.cwd || ""),
+        title: past.name || past.title,
+        named: !!past.name,
+        where: folder + "  ·  " + root.agoText(Number(past.ago) || 0),
+        busy: false,
+        done: false,
+        hue: 0,
+        focused: false
+      })
+    }
     return found
+  }
+
+  // Goes to an open session's window, or opens a closed one again in a
+  // terminal of its own.
+  function goToSession(session) {
+    if (session.closed) {
+      root.sessionsShown = false
+      Quickshell.execDetached([root.helper, "resume", session.id, session.cwd])
+      return
+    }
+    root.goTo(session.address)
   }
 
   function goTo(address) {
@@ -277,8 +366,8 @@ Item {
         }
         return 0
       }
-      onPicked: function(address) { root.goTo(address) }
-      onRenamed: function(address, name) { root.rename(address, name) }
+      onPicked: function(session) { root.goToSession(session) }
+      onRenamed: function(session, name) { root.rename(session, name) }
       onDismissed: root.sessionsShown = false
     }
   }
@@ -310,6 +399,7 @@ Item {
   Timer { id: askSettled; interval: 450; onTriggered: Hyprland.refreshToplevels() }
 
   Component.onCompleted: {
+    root.readKnown()
     root.syncSlots()
     root.syncAddresses()
     Hyprland.refreshToplevels()
@@ -322,12 +412,15 @@ Item {
     function hide(): string { root.titlesShown = false; return "hidden" }
     function refresh(): string { Hyprland.refreshToplevels(); return "ok" }
     function sessions(): string {
-      if (!root.sessionsShown) root.sessionList = root.readSessions()
-      root.sessionsShown = !root.sessionsShown
-      return root.sessionsShown ? "shown" : "hidden"
+      if (root.sessionsShown) { root.sessionsShown = false; return "hidden" }
+      // Shown as soon as the helper has read what is open and what is closed.
+      root.showWhenRead = true
+      root.readKnown()
+      return "shown"
     }
     // For trying a name without the keyboard: address, then the name.
-    function rename(address: string, name: string): string { root.rename(address, name); return "ok" }
+    function rename(address: string, name: string): string { root.rename({ address: address, id: root.sessionOf(address) }, name); return "ok" }
+    function known(): string { return JSON.stringify(root.known) }
     function sessionsState(): string { return JSON.stringify(root.readSessions()) }
     // For looking into a label that is missing or misplaced.
     function state(): string { return JSON.stringify({ addresses: root.addresses, windows: root.windows, toplevels: Hyprland.toplevels.values.length }) }
