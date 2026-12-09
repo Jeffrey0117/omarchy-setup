@@ -24,6 +24,9 @@ Item {
       if (monitors[m].activeWorkspace) shownWorkspaces[monitors[m].activeWorkspace.id] = true
     }
     var found = {}
+    // Each workspace's windows, to number them as they lie: left to right,
+    // then top to bottom. One scrolled off the screen still counts.
+    var rows = {}
     var toplevels = Hyprland.toplevels.values
     for (var i = 0; i < toplevels.length; i++) {
       var toplevel = toplevels[i]
@@ -40,7 +43,25 @@ Item {
         busy: TitlesModel.isBusy(title),
         focused: !!toplevel.activated,
         hue: root.hueOf(root.slots[address]),
+        index: 1,
+        total: 1,
         x: place.x, y: place.y, width: place.width, height: place.height
+      }
+      var workspace = toplevel.workspace.id
+      if (!rows[workspace]) rows[workspace] = []
+      rows[workspace].push(address)
+    }
+    for (var id in rows) {
+      var row = rows[id]
+      row.sort(function(left, right) {
+        var a = found[left], b = found[right]
+        if (a.x !== b.x) return a.x - b.x
+        if (a.y !== b.y) return a.y - b.y
+        return left < right ? -1 : 1
+      })
+      for (var n = 0; n < row.length; n++) {
+        found[row[n]].index = n + 1
+        found[row[n]].total = row.length
       }
     }
     return found

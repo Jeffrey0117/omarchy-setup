@@ -29,6 +29,9 @@ PanelWindow {
   }
 
   readonly property bool focused: !!info && info.focused
+  // Which of the workspace's windows this is, and of how many, ahead of the
+  // title: "2/3". Left out of a window that is alone.
+  readonly property string caption: !info ? "" : (info.total > 1 ? info.index + "/" + info.total + "  " : "") + info.title
   // The window's own colour: the pill is filled with it while the window has
   // the focus, and outlined and lettered in it otherwise.
   readonly property color tint: Qt.hsla(info ? info.hue : 0.55, 0.7, 0.66, 1)
@@ -64,7 +67,7 @@ PanelWindow {
   TextMetrics {
     id: metrics
     font: label.font
-    text: window.info ? window.info.title : ""
+    text: window.caption
   }
 
   Rectangle {
@@ -97,7 +100,7 @@ PanelWindow {
       anchors.right: parent.right
       anchors.rightMargin: window.padX
       anchors.verticalCenter: parent.verticalCenter
-      text: window.info ? window.info.title : ""
+      text: window.caption
       elide: Text.ElideRight
       maximumLineCount: 1
       color: window.focused ? Commons.Color.background : window.tint
