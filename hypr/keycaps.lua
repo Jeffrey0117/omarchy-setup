@@ -1,4 +1,4 @@
 -- Keycaps: the keys being pressed, shown as small keycaps at the bottom of
 -- the screen (the jeffby8.keycaps shell plugin). Super + Shift + K turns it on,
 -- asking for the password it needs to read the keyboard, and off again.
-o.bind("SUPER + SHIFT + K", "Show pressed keys", "omarchy-shell keycaps toggle")
+o.bind("SUPER + SHIFT + K", "顯示按下的按鍵", "omarchy-shell keycaps toggle")

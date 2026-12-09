@@ -397,7 +397,7 @@ local function cycle_columns()
   end, 120)
 end
 
-o.bind("SUPER + D", "Columns to a screen: 1, 2, 3", function()
+o.bind("SUPER + D", "一個畫面排幾欄：1、2、3", function()
   guarded(cycle_columns)
 end)
 
@@ -417,7 +417,7 @@ o.pin_left = {
   end,
 }
 
-o.bind("SUPER + SHIFT + V", "Pin window to the left", function()
+o.bind("SUPER + SHIFT + V", "把視窗釘在左邊", function()
   guarded(toggle)
 end)
 
