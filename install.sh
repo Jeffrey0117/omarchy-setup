@@ -36,7 +36,7 @@ for module in "$repo"/hypr/*.lua; do
   grep -q "require(\"hypr.$name\")" "$hypr/hyprland.lua" || printf '\n-- From ~/Projects/omarchy-setup.\nrequire("hypr.%s")\n' "$name" >> "$hypr/hyprland.lua"
 done
 hyprctl reload >/dev/null 2>&1 || true
-command -v showmethekey-gtk >/dev/null || echo "for Super + Shift + K: sudo pacman -S showmethekey"
+command -v showmethekey-cli >/dev/null || echo "for Super + Shift + K (keycaps): sudo pacman -S showmethekey"
 
 if [[ ! -e $config/shell.json ]]; then
   cp "$repo/shell.json" "$config/shell.json"

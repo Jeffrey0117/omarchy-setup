@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "jeffby8.keycaps",
+  "name": "Keycaps",
+  "version": "1.0.0",
+  "author": "jeffby8",
+  "description": "Shows the keys being pressed as small keycaps at the bottom of the screen, for screen recordings",
+  "kinds": ["service"],
+  "entryPoints": { "service": "src/Main.qml" }
+}
