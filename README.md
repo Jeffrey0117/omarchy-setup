@@ -23,6 +23,7 @@ Needs `gcc`, `wayland-scanner` and `pkg-config` (`sudo pacman -S --needed base-d
 | `plugins/jeffby8.focus-finger/` | A pointing hand on the top edge of the focused window, when the workspace has more than one. Size, edge and glyph: `~/.config/omarchy/focus-finger.json`, read live. |
 | `hypr/bigtype.lua` | Super + Z (and Super + ') shows the big input box and puts it away. |
 | `hypr/keycaps.lua` | Super + Shift + K turns the keycaps on and off. |
+| `systemd/app-agents.slice`, `bash/agents-low-priority.sh` | Claude Code and everything it starts run at half the CPU weight of other apps, so the desktop stays smooth while agents work. Takes effect for sessions started in a new terminal; `command claude` skips it. |
 | `shell.json` | Bar layout. Copied, not linked, since the shell rewrites it; `./save.sh` copies the live one back here. |
 
 `install.sh` links each folder under `plugins/` into `~/.config/omarchy/plugins/`, so editing a plugin edits the repo. The shell does not notice edits made through a link, and caches a plugin's QML once loaded: an edit shows after the shell restarts.

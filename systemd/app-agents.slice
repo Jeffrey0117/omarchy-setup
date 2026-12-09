@@ -1,0 +1,10 @@
+# Coding agents (Claude Code) and everything they start: builds, tests,
+# browsers. Together they get half the weight of the desktop's other apps when
+# the CPU is contended, so typing and switching windows stay smooth while
+# agents work. With the CPU free they run at full speed.
+[Unit]
+Description=Coding agents, yielding to interactive apps
+
+[Slice]
+CPUWeight=50
+IOWeight=50

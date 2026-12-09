@@ -47,6 +47,13 @@ done
 grep -q '^ShareInputState=All' "${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/config" 2>/dev/null \
   || echo "for Super + Z (big type) to open in Chinese: stop Fcitx, add ShareInputState=All under [Behavior] in ~/.config/fcitx5/config, start it again"
 
+# Coding agents run in a slice of their own that yields the CPU to the apps
+# being used, and new shells start claude in it.
+mkdir -p "$HOME/.config/systemd/user"
+ln -sfn "$repo/systemd/app-agents.slice" "$HOME/.config/systemd/user/app-agents.slice"
+systemctl --user daemon-reload || true
+grep -q "agents-low-priority.sh" "$HOME/.bashrc" || printf '\n# Claude Code yields the CPU to what is being used (from %s).\n[[ -r %s/bash/agents-low-priority.sh ]] && source %s/bash/agents-low-priority.sh\n' "$repo" "$repo" "$repo" >> "$HOME/.bashrc"
+
 if [[ ! -e $config/shell.json ]]; then
   cp "$repo/shell.json" "$config/shell.json"
   echo "installed shell.json"
