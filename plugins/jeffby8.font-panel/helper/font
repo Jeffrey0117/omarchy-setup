@@ -1,0 +1,58 @@
+#!/bin/bash
+
+# The terminal's font, as foot's config has it.
+#
+#   font get                  JSON: { family, size, fonts: [ ... ], zoomed }
+#   font set <family> <size>  Make it the default for terminals opened from now on
+#   font try                  Open a terminal, to look at it
+
+set -euo pipefail
+
+CONFIG="$HOME/.config/foot/foot.ini"
+
+case "${1:-get}" in
+  get)
+    line=$(sed -n 's/^font=//p' "$CONFIG" 2>/dev/null | head -n 1)
+    family=${line%%:*}
+    size=$(sed -n 's/.*:size=\([0-9.]\+\).*/\1/p' <<<"$line")
+    # Fixed-width families, the symbol and sign fonts that claim to be aside.
+    fonts=$(fc-list :spacing=100 family | sed 's/,.*//' | sort -u | grep -viE 'emoji|signwriting|^omarchy$|symbols' | jq -Rsc 'split("\n") | map(select(. != ""))')
+    # The size the focused terminal has been zoomed to with Ctrl and +, as near
+    # as its columns tell: a cell is its width less the padding, over the
+    # columns, and a character of these fonts is six tenths of its size wide.
+    zoomed=0
+    read -r pid width < <(hyprctl activewindow -j | jq -r 'select(.class == "foot") | "\(.pid) \(.size[0])"') || true
+    if [[ -n ${pid:-} ]]; then
+      shell=$(pgrep -P "$pid" | head -n 1 || true)
+      tty=$(readlink "/proc/${shell:-0}/fd/0" 2>/dev/null || true)
+      columns=$(stty -F "${tty:-/dev/null}" size 2>/dev/null | awk '{ print $2 }' || true)
+      if [[ ${columns:-0} -gt 0 ]]; then
+        zoomed=$(awk -v width="$width" -v columns="$columns" 'BEGIN { points = (width - 28) / columns / 0.6 * 72 / 96; printf "%.1f", int(points * 2) / 2 }')
+      fi
+    fi
+    jq -nc --arg family "${family:-monospace}" --arg size "${size:-9}" --argjson fonts "$fonts" --arg zoomed "$zoomed" \
+      '{ family: $family, size: ($size | tonumber), fonts: $fonts, zoomed: ($zoomed | tonumber) }'
+    ;;
+
+  set)
+    family=${2:-}
+    size=${3:-}
+    [[ -n $family && $size =~ ^[0-9]+(\.[0-9])?$ ]] || exit 1
+    [[ $family != *[:/\\\&]* ]] || exit 1
+    [[ -f $CONFIG ]] || exit 1
+    if grep -q '^font=' "$CONFIG"; then
+      sed --follow-symlinks -i "s/^font=.*/font=$family:size=$size/" "$CONFIG"
+    else
+      sed --follow-symlinks -i "0,/^\[main\]/s//[main]\nfont=$family:size=$size/" "$CONFIG"
+    fi
+    ;;
+
+  try)
+    exec setsid -f omarchy-launch-terminal
+    ;;
+
+  *)
+    echo "Usage: font [get | set <family> <size> | try]" >&2
+    exit 1
+    ;;
+esac
