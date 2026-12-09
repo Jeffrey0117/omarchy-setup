@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube H.264",
+  "version": "1.0",
+  "description": "Makes YouTube serve H.264 video, which older Intel graphics can decode in hardware, instead of VP9 or AV1, which they cannot.",
+  "content_scripts": [
+    {
+      "matches": ["*://*.youtube.com/*", "*://*.youtube-nocookie.com/*"],
+      "js": ["inject.js"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    }
+  ]
+}
