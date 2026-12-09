@@ -277,6 +277,28 @@ Item {
   property bool sessionsShown: false
   property var sessionList: []
 
+  function entryOf(address) {
+    var open = root.known.open || {}
+    return open[address] || open["0x" + address] || null
+  }
+  function shortFolder(folder) {
+    var home = Quickshell.env("HOME") || ""
+    folder = String(folder || "")
+    return home && folder.indexOf(home) === 0 ? "~" + folder.slice(home.length) : folder
+  }
+  // An open session's folder and how long it has been open.
+  function detailOf(address) {
+    var entry = root.entryOf(address)
+    if (!entry) return ""
+    var text = entry.cwd ? "  ·  " + root.shortFolder(entry.cwd) : ""
+    if (entry.age > 0) text += "  ·  開了 " + root.agoText(entry.age).replace(" 前", "").replace("前", "")
+    return text
+  }
+  function lastOf(address) {
+    var entry = root.entryOf(address)
+    return entry && entry.last ? String(entry.last).replace(/\s+/g, " ") : ""
+  }
+
   function agoText(seconds) {
     if (seconds < 3600) return Math.max(1, Math.round(seconds / 60)) + " 分鐘前"
     if (seconds < 86400) return Math.round(seconds / 3600) + " 小時前"
@@ -302,7 +324,8 @@ Item {
         id: root.sessionOf(address),
         title: root.names[address] || TitlesModel.clean(title),
         named: !!root.names[address],
-        where: "工作區 " + workspace,
+        where: "工作區 " + workspace + root.detailOf(address),
+        last: root.lastOf(address),
         workspace: workspace,
         busy: busy,
         done: !!root.finished[address],
@@ -312,11 +335,9 @@ Item {
     }
     found.sort(function(a, b) { return a.workspace - b.workspace || (a.address < b.address ? -1 : 1) })
     var closed = root.known.closed || []
-    var home = Quickshell.env("HOME") || ""
     for (var c = 0; c < closed.length; c++) {
       var past = closed[c]
-      var folder = String(past.cwd || "")
-      if (home && folder.indexOf(home) === 0) folder = "~" + folder.slice(home.length)
+      var folder = root.shortFolder(past.cwd)
       found.push({
         closed: true,
         address: "",
@@ -325,6 +346,7 @@ Item {
         title: past.name || past.title,
         named: !!past.name,
         where: folder + "  ·  " + root.agoText(Number(past.ago) || 0),
+        last: past.name ? String(past.title || "") : "",
         busy: false,
         done: false,
         hue: 0,
@@ -333,6 +355,16 @@ Item {
     }
     return found
   }
+
+  // Closes an open session's window. The session is saved as it goes, and
+  // turns up among the closed ones.
+  function closeSession(session) {
+    if (session.closed || !/^(0x)?[0-9a-fA-F]+$/.test(session.address)) return
+    var target = session.address.indexOf("0x") === 0 ? session.address : "0x" + session.address
+    Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.window.close({ window = 'address:" + target + "' })"])
+    afterClose.restart()
+  }
+  Timer { id: afterClose; interval: 900; onTriggered: root.readKnown() }
 
   // Goes to an open session's window, or opens a closed one again in a
   // terminal of its own.
@@ -368,6 +400,7 @@ Item {
       }
       onPicked: function(session) { root.goToSession(session) }
       onRenamed: function(session, name) { root.rename(session, name) }
+      onCloseAsked: function(session) { root.closeSession(session) }
       onDismissed: root.sessionsShown = false
     }
   }

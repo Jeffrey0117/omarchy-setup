@@ -6,8 +6,8 @@ import qs.Commons as Commons
 
 // Every Claude Code session open, on any workspace, in a list: each in the
 // colour its window's label has, with whether it is at work or waiting. Up and
-// Down choose, Enter goes to the one chosen, R gives it a name of your own,
-// Escape leaves.
+// Down choose, Enter goes to the one chosen, R gives it a name of your own, X
+// closes its window, Escape leaves.
 PanelWindow {
   id: panel
 
@@ -20,12 +20,16 @@ PanelWindow {
   signal picked(var session)
   signal dismissed()
   signal renamed(var session, string name)
+  signal closeAsked(var session)
+
+  // The session X was pressed on while it was at work: a second X closes it.
+  property string sure: ""
 
   // Typing a name for the chosen session.
   property bool editing: false
 
-  readonly property int rowHeight: Style.font.body + Style.font.caption + Style.space(22)
-  readonly property int mostRows: 9
+  readonly property int rowHeight: Style.font.body + Style.font.caption * 2 + Style.space(28)
+  readonly property int mostRows: 7
 
   color: "transparent"
   anchors { top: true; bottom: true; left: true; right: true }
@@ -77,6 +81,16 @@ PanelWindow {
           panel.chosen = (panel.chosen + 1) % count
         } else if (count && (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab || event.key === Qt.Key_K)) {
           panel.chosen = (panel.chosen + count - 1) % count
+        } else if (count && (event.key === Qt.Key_X || event.key === Qt.Key_Delete)) {
+          var doomed = panel.sessions[panel.chosen]
+          if (!doomed.closed) {
+            if (doomed.busy && panel.sure !== doomed.address) {
+              panel.sure = doomed.address
+            } else {
+              panel.sure = ""
+              panel.closeAsked(doomed)
+            }
+          }
         } else if (count && (event.key === Qt.Key_R || event.key === Qt.Key_F2)) {
           field.text = panel.sessions[panel.chosen].named ? panel.sessions[panel.chosen].title : ""
           panel.editing = true
@@ -158,6 +172,21 @@ PanelWindow {
             font.pixelSize: Style.font.caption
           }
 
+          // What was last asked of it.
+          Text {
+            textFormat: Text.PlainText
+            x: name.x
+            y: name.y + name.height + Style.font.caption + Style.space(8)
+            width: name.width
+            visible: text !== ""
+            text: row.modelData.last ? "› " + row.modelData.last : ""
+            elide: Text.ElideRight
+            maximumLineCount: 1
+            color: Util.alpha(Commons.Color.foreground, 0.42)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+
           // At work, finished unwatched, or waiting.
           Rectangle {
             id: state
@@ -175,7 +204,7 @@ PanelWindow {
               id: stateText
               textFormat: Text.PlainText
               anchors.centerIn: parent
-              text: row.modelData.closed ? "已關閉" : row.modelData.busy ? "在跑" : row.modelData.done ? "✓ 做完了" : "等你"
+              text: panel.sure !== "" && panel.sure === row.modelData.address ? "還在跑，再按 X 關" : row.modelData.closed ? "已關閉" : row.modelData.busy ? "在跑" : row.modelData.done ? "✓ 做完了" : "等你"
               color: row.modelData.busy ? Commons.Color.background : row.tint
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
@@ -191,7 +220,7 @@ PanelWindow {
       textFormat: Text.PlainText
       x: Style.space(20)
       y: list.y + list.height + Style.space(8)
-      text: "↑↓ 選　Enter 前往，已關閉的會重開　R 改名　Esc 關閉"
+      text: "↑↓ 選　Enter 前往，已關閉的會重開　R 改名　X 關掉視窗　Esc 離開"
       color: Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption

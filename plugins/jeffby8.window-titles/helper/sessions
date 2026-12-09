@@ -4,7 +4,7 @@
 # Claude Code's own files, and the names given by hand, kept by session so
 # they outlast the window.
 #
-#   sessions list            JSON: { open: { <window address>: { id, name } },
+#   sessions list            JSON: { open: { <window address>: { id, name, cwd, age, last } },
 #                                    closed: [ { id, title, name, cwd, ago } ] }
 #   sessions name <id> <name>   Keep a name for a session; empty forgets it
 #   sessions resume <id> <cwd>  Open a terminal there with the session resumed
@@ -53,7 +53,7 @@ case "${1:-list}" in
         [[ -e $file ]] || continue
         pid=$(basename "$file" .json)
         [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
-        jq -c '{ pid, id: .sessionId, kind }' "$file" 2>/dev/null || true
+        jq -c '{ pid, id: .sessionId, kind, cwd: (.cwd // ""), started: ((.startedAt // 0) / 1000 | floor) }' "$file" 2>/dev/null || true
       done | jq -sc '.'
     )
 
@@ -68,7 +68,13 @@ case "${1:-list}" in
           [[ -n $parent && $parent -gt 1 ]] || break
           address=$(jq -r --argjson pid "$parent" 'first(.[] | select(.pid == $pid) | .address) // empty' <<<"$windows")
           if [[ -n $address ]]; then
-            jq -nc --arg address "$address" --arg id "$id" '{ ($address): $id }'
+            # What was last asked of it, from the end of its file.
+            file=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null)
+            last=""
+            if [[ -n $file ]]; then
+              last=$(tac "$file" | grep -a -m 1 '"type":"last-prompt"' | jq -r '.lastPrompt // empty' 2>/dev/null || true)
+            fi
+            jq -nc --arg address "$address" --arg id "$id" --arg last "${last:0:120}" '{ ($address): { id: $id, last: $last } }'
             break
           fi
         done
@@ -95,9 +101,11 @@ case "${1:-list}" in
       done | head -n "$MOST" | jq -sc '.'
     )
 
-    jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" '
+    jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" --argjson live "$live" --argjson now "$now" '
       {
-        open: ($open | with_entries(.value = { id: .value, name: ($names[.value] // "") })),
+        open: ($open | with_entries(.value as $session | ($live | map(select(.id == $session.id)) | first) as $running
+          | .value = { id: $session.id, last: $session.last, name: ($names[$session.id] // ""),
+                       cwd: ($running.cwd // ""), age: ($now - ($running.started // $now)) })),
         closed: ($closed | map(. + { name: ($names[.id] // "") }))
       }'
     ;;
