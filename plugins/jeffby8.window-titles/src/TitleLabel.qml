@@ -4,8 +4,8 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 
-// One window's label: a pill sitting on the window's bottom edge, at its right
-// end, half over the gap below. Only to be looked at: it takes no clicks, so
+// One window's label: a pill sitting on the middle of the window's bottom
+// edge, half over the gap below. Only to be looked at: it takes no clicks, so
 // nothing under it is out of reach.
 PanelWindow {
   id: window
@@ -35,8 +35,8 @@ PanelWindow {
 
   readonly property int padX: Style.space(8)
   readonly property int pillHeight: Style.font.bodySmall + Style.space(8)
-  // In from the window's right edge, and how much of the pill hangs below
-  // the window's bottom.
+  // Kept clear at each end of the window's edge, and how much of the pill
+  // hangs below the window's bottom.
   readonly property int insetRight: Style.space(14)
   readonly property int lift: Math.round(pillHeight / 2)
   readonly property int maxWidth: info ? Math.max(Style.space(60), Math.min(Style.space(340), info.width - insetRight * 2)) : Style.space(60)
@@ -44,7 +44,7 @@ PanelWindow {
   readonly property int pillWidth: Math.min(maxWidth, Math.ceil(metrics.advanceWidth) + dotRoom + padX * 2)
 
   readonly property int pillLeft: !info || !home ? 0
-    : Math.max(home.x, Math.min(home.x + home.width - pillWidth, info.x + info.width - insetRight - pillWidth))
+    : Math.max(home.x, Math.min(home.x + home.width - pillWidth, info.x + Math.round((info.width - pillWidth) / 2)))
   readonly property int pillTop: !info || !home ? 0
     : Math.max(home.y, Math.min(home.y + home.height - pillHeight, info.y + info.height - pillHeight + lift))
 

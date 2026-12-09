@@ -16,7 +16,7 @@ Needs `gcc`, `wayland-scanner` and `pkg-config` (`sudo pacman -S --needed base-d
 | Path | What |
 |---|---|
 | `plugins/jeffby8.scroll-arrows/` | Two arrows on the right edge of the focused window; hover one to scroll that window. For a bad touchpad. |
-| `plugins/jeffby8.window-titles/` | A small label on the bottom edge of every window with its title, each window in a colour of its own and the focused one filled in. A dot marks a Claude Code session at work. `omarchy-shell window-titles toggle` hides or shows them. |
+| `plugins/jeffby8.window-titles/` | A small label on the middle of the bottom edge of every window with its title, each window in a colour of its own and the focused one filled in. A dot marks a Claude Code session at work. `omarchy-shell window-titles toggle` hides or shows them. |
 | `plugins/jeffby8.elsewhen/` | World clock, cloned from Omarchy's Elsewhen and changed. |
 | `shell.json` | Bar layout. Copied, not linked, since the shell rewrites it; `./save.sh` copies the live one back here. |
 
