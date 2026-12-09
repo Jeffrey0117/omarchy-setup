@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "jeffby8.keycaps",
   "name": "Keycaps",
-  "version": "1.6.0",
+  "version": "1.5.0",
   "author": "jeffby8",
-  "description": "Keeps a record of the modifiers, shortcuts and function keys pressed, to look back at, and can show them as keycaps as they are pressed",
+  "description": "Shows the keys being pressed as small keycaps at the bottom of the screen, for screen recordings",
   "kinds": ["service"],
   "entryPoints": { "service": "src/Main.qml" }
 }
