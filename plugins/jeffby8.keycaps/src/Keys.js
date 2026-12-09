@@ -53,6 +53,30 @@ function cap(keyName, shifted) {
   return { text: rest.charAt(0).toUpperCase() + rest.slice(1).replace(/_/g, " "), shifts: false }
 }
 
+// Keys of ordinary typing and moving about in text, which go unshown unless
+// Ctrl, Alt or Super makes a shortcut of them: only the keys that are easy to
+// press without meaning to, or to be unsure of, are worth a cap.
+var typing = {
+  KEY_ENTER: true, KEY_KPENTER: true, KEY_BACKSPACE: true, KEY_SPACE: true, KEY_TAB: true,
+  KEY_UP: true, KEY_DOWN: true, KEY_LEFT: true, KEY_RIGHT: true
+}
+
+function isOrdinary(keyName) {
+  var name = String(keyName || "")
+  return /^KEY_[A-Z]$/.test(name) || /^KEY_KP/.test(name) || !!typed[name] || !!typing[name]
+}
+
+// Whether a key pressed while these modifiers are held is worth showing.
+function worthShowing(holding, keyName) {
+  if (!isOrdinary(keyName)) return true
+  var makers = ["ctrl", "alt", "super"]
+  for (var i = 0; i < makers.length; i++) {
+    var holders = holding ? holding[makers[i]] : null
+    if (holders && Object.keys(holders).length > 0) return true
+  }
+  return false
+}
+
 // A modifier's cap says which side it is on, "L Shift" or "R Shift", so the
 // one pressed can be told; the Super key has no side worth telling.
 function sideOf(keyName) {

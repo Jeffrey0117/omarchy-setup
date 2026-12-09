@@ -5,7 +5,8 @@ import qs.Commons
 import "Keys.js" as Keys
 
 // Shows the keys being pressed as a short row of keycaps at the bottom of the
-// screen, for a screen recording or to be sure of what was pressed. Off until
+// screen, for a screen recording or to be sure of what was pressed: modifiers,
+// shortcuts, and function and media keys, but not ordinary typing. Off until
 // turned on with `omarchy-shell keycaps toggle`, since it shows every key,
 // passwords too. The keys are read by showmethekey-cli, which needs root to
 // see the keyboard from outside the focused window and so asks for the
@@ -63,7 +64,7 @@ Item {
     }
     if (!event.pressed) return
     root.loneModifier = ""
-    root.show(Keys.chord(root.holding, event.key))
+    if (Keys.worthShowing(root.holding, event.key)) root.show(Keys.chord(root.holding, event.key))
   }
 
   function readLine(line) {
