@@ -46,6 +46,7 @@ Item {
         hue: root.hueOf(root.slots[address]),
         index: 1,
         total: 1,
+        done: !!root.finished[address],
         floating: !!ipc.floating,
         pinned: TitlesModel.hasTag(ipc.tags, "pinned-left"),
         covered: false,
@@ -157,6 +158,58 @@ Item {
     target: Hyprland.toplevels
     function onValuesChanged() { root.syncSlots() }
   }
+
+  // A Claude Code session that has finished its turn while nobody was looking:
+  // a notification says which, and takes you there when acted on, and its
+  // label carries a tick until the window is next focused. Watched on every
+  // workspace, by the mark the session puts in its window's title.
+  property var finished: ({})
+  // Address to when the session there was first seen at work.
+  property var working: ({})
+  // A turn shorter than this is not worth a notification.
+  readonly property int worthTelling: 8000
+
+  function watchSessions() {
+    var toplevels = Hyprland.toplevels.values
+    var now = Date.now()
+    var stillWorking = {}
+    var nextFinished = {}
+    var changed = false
+    for (var i = 0; i < toplevels.length; i++) {
+      var toplevel = toplevels[i]
+      var address = String(toplevel.address || "")
+      if (!address) continue
+      var title = String(toplevel.title || "")
+      var focused = !!toplevel.activated
+      if (TitlesModel.isBusy(title)) {
+        stillWorking[address] = root.working[address] || now
+        if (root.finished[address]) changed = true
+        continue
+      }
+      var since = root.working[address]
+      if (since && TitlesModel.isIdle(title) && !focused && now - since >= root.worthTelling) {
+        nextFinished[address] = true
+        changed = true
+        root.tell(address, TitlesModel.clean(title), toplevel.workspace ? toplevel.workspace.id : 0)
+      } else if (root.finished[address] && !focused) {
+        nextFinished[address] = true
+      } else if (root.finished[address]) {
+        changed = true
+      }
+    }
+    root.working = stillWorking
+    if (changed) root.finished = nextFinished
+  }
+
+  function tell(address, title, workspace) {
+    if (!/^(0x)?[0-9a-fA-F]+$/.test(address)) return
+    var target = address.indexOf("0x") === 0 ? address : "0x" + address
+    Quickshell.execDetached(["omarchy-notification-send", "-g", "\u2713",
+      "Claude \u505a\u5b8c\u4e86", title + (workspace > 0 ? "  \u00b7  \u5de5\u4f5c\u5340 " + workspace : ""),
+      "--exec", "hyprctl", "dispatch", "hl.dsp.focus({ window = 'address:" + target + "' })"])
+  }
+
+  Timer { interval: 1000; running: true; repeat: true; onTriggered: root.watchSessions() }
 
   // Kept the same list while the same windows are on show, so a title or a
   // focus change redraws a label rather than making it anew.

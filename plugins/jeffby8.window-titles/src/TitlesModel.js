@@ -11,6 +11,10 @@ function isBusy(title) {
   return busyMark.test(String(title || ""))
 }
 
+function isIdle(title) {
+  return idleMark.test(String(title || ""))
+}
+
 function clean(title) {
   var text = String(title || "").replace(busyMark, "").replace(idleMark, "")
   // A site's count of what is unread, which a browser puts ahead of the page's
