@@ -148,7 +148,7 @@ local function set_wide(workspace, on)
   local id = workspace.id
   if on then
     widened[id] = widened[id] or USUAL_COLUMN
-    hl.dispatch(hl.dsp.layout("colresize all " .. SHARES[chosen[id .. ":pinned"] or 1]))
+    hl.dispatch(hl.dsp.layout("colresize all " .. SHARES[math.min(chosen[id .. ":pinned"] or 1, 2)]))
   elseif widened[id] then
     local share = chosen[tostring(id)] and SHARES[chosen[tostring(id)]] or widened[id]
     hl.dispatch(hl.dsp.layout(string.format("colresize all %.4f", share)))
@@ -367,7 +367,8 @@ o.rebind("SUPER + RIGHT", "Focus on right window", function()
 end)
 
 -- Super + D: one, two or three columns to a screen on a scrolling workspace,
--- each press the next. Beside a pinned window they share what it leaves.
+-- each press the next. Beside a pinned window they share what it leaves, one
+-- or two.
 local function cycle_columns()
   local workspace = hl.get_active_workspace()
   if not ordinary(workspace) then
@@ -380,7 +381,9 @@ local function cycle_columns()
   local window = pinned()
   local beside = window and ordinary(window.workspace) and window.workspace.id == workspace.id
   local key = beside and workspace.id .. ":pinned" or tostring(workspace.id)
-  local count = (chosen[key] or (beside and 1 or 2)) % #SHARES + 1
+  -- Beside a pinned window there is room for one or two, not three.
+  local most = beside and 2 or #SHARES
+  local count = math.min(chosen[key] or (beside and 1 or 2), most) % most + 1
   chosen[key] = count
   save_choices()
   -- The columns are resized through the focused one.
