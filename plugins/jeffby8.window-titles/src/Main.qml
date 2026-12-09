@@ -42,7 +42,7 @@ Item {
       if (!address || !(place.width > 0 && place.height > 0)) continue
       found[address] = {
         title: root.names[address] || TitlesModel.clean(title),
-        busy: TitlesModel.isBusy(title),
+        busy: root.busyAt(address, title),
         focused: !!toplevel.activated,
         hue: root.hueOf(root.slots[address]),
         index: 1,
@@ -170,6 +170,61 @@ Item {
   // A turn shorter than this is not worth a notification.
   readonly property int worthTelling: 8000
 
+  // Whether the session in a window is at work or waiting. A session says so
+  // with a mark in its window's title; one running in the background, shown
+  // through `claude attach`, leaves the title alone, and is asked through the
+  // record Claude Code keeps of it instead.
+  property var recordStates: ({})
+  function stateOf(address) {
+    var entry = root.entryOf(address)
+    return entry && entry.record ? (root.recordStates[entry.record] || "") : ""
+  }
+  function busyAt(address, title) {
+    return TitlesModel.isBusy(title) || root.stateOf(address) === "busy"
+  }
+  function idleAt(address, title) {
+    return TitlesModel.isIdle(title) || root.stateOf(address) === "idle"
+  }
+
+  // The records to watch: kept the same list while the same sessions are
+  // open, so a watcher lives as long as its session's window.
+  property var records: []
+  onKnownChanged: {
+    var open = root.known.open || {}
+    var next = []
+    for (var key in open) {
+      var record = String(open[key].record || "")
+      if (/^\/[^\n]*\/sessions\/\d+\.json$/.test(record) && next.indexOf(record) < 0) next.push(record)
+    }
+    next.sort()
+    if (next.join("\n") !== root.records.join("\n")) root.records = next
+  }
+
+  Variants {
+    id: recordWatchers
+    model: root.records
+
+    delegate: Component {
+      FileView {
+        id: record
+        required property var modelData
+
+        path: modelData
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+          var state = ""
+          try { state = JSON.parse(text()).status === "busy" ? "busy" : "idle" } catch (error) {}
+          if (root.recordStates[record.path] === state) return
+          var next = Object.assign({}, root.recordStates)
+          next[record.path] = state
+          root.recordStates = next
+        }
+      }
+    }
+  }
+
   function watchSessions() {
     var toplevels = Hyprland.toplevels.values
     var now = Date.now()
@@ -182,13 +237,13 @@ Item {
       if (!address) continue
       var title = String(toplevel.title || "")
       var focused = !!toplevel.activated
-      if (TitlesModel.isBusy(title)) {
+      if (root.busyAt(address, title)) {
         stillWorking[address] = root.working[address] || now
         if (root.finished[address]) changed = true
         continue
       }
       var since = root.working[address]
-      if (since && TitlesModel.isIdle(title) && !focused && now - since >= root.worthTelling) {
+      if (since && root.idleAt(address, title) && !focused && now - since >= root.worthTelling) {
         nextFinished[address] = true
         changed = true
         root.tell(address, root.names[address] || TitlesModel.clean(title), toplevel.workspace ? toplevel.workspace.id : 0)
@@ -210,7 +265,15 @@ Item {
       "--exec", "hyprctl", "dispatch", "hl.dsp.focus({ window = 'address:" + target + "' })"])
   }
 
-  Timer { interval: 1000; running: true; repeat: true; onTriggered: root.watchSessions() }
+  Timer {
+    interval: 1000; running: true; repeat: true
+    onTriggered: {
+      // A record replaced rather than rewritten can slip past its watcher.
+      var watchers = recordWatchers.instances
+      for (var i = 0; i < watchers.length; i++) watchers[i].reload()
+      root.watchSessions()
+    }
+  }
 
   // The list of every session, opened with `omarchy-shell window-titles
   // sessions`. Read afresh each time it opens.
@@ -314,7 +377,7 @@ Item {
       var toplevel = toplevels[i]
       var address = String(toplevel.address || "")
       var title = String(toplevel.title || "")
-      var busy = TitlesModel.isBusy(title)
+      var busy = root.busyAt(address, title)
       // A session is known by the mark it puts in its window's title, or by
       // the helper having found one there: a window attached to a session in
       // the background carries no mark.
@@ -458,6 +521,7 @@ Item {
     function rename(address: string, name: string): string { root.rename({ address: address, id: root.sessionOf(address) }, name); return "ok" }
     function known(): string { return JSON.stringify(root.known) }
     function sessionsState(): string { return JSON.stringify(root.readSessions()) }
+    function recordsState(): string { return JSON.stringify(root.recordStates) }
     // For looking into a label that is missing or misplaced.
     function state(): string { return JSON.stringify({ addresses: root.addresses, windows: root.windows, toplevels: Hyprland.toplevels.values.length }) }
   }

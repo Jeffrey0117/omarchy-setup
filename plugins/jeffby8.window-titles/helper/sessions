@@ -4,7 +4,7 @@
 # Claude Code's own files, and the names given by hand, kept by session so
 # they outlast the window.
 #
-#   sessions list            JSON: { open: { <window address>: { id, name, cwd, age, last } },
+#   sessions list            JSON: { open: { <window address>: { id, name, cwd, age, last, record } },
 #                                    closed: [ { id, title, name, cwd, ago } ] }
 #   sessions name <id> <name>   Keep a name for a session; empty forgets it
 #   sessions resume <id> <cwd>  Open a terminal there with the session resumed
@@ -151,12 +151,14 @@ case "${1:-list}" in
 
     # A window on a background session has no title of its own, the terminal
     # saying only "foot", so the session's own title names it until one is
-    # given by hand.
-    jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" --argjson live "$live" --argjson now "$now" '
+    # given by hand; and no mark in it to say whether the session is at work,
+    # so `record` is the file Claude Code keeps that in.
+    jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" --argjson live "$live" --argjson now "$now" --arg dir "$CLAUDE_DIR" '
       {
         open: ($open | with_entries(.value as $session | ($live | map(select(.id == $session.id)) | first) as $running
           | .value = { id: $session.id, last: $session.last,
                        name: ($names[$session.id] // (if $running.kind == "bg" then ($running.title // "") else "" end)),
+                       record: (if $running.kind == "bg" then "\($dir)/sessions/\($running.pid).json" else "" end),
                        cwd: ($running.cwd // ""), age: ($now - ($running.started // $now)) })),
         closed: ($closed | map(. + { name: ($names[.id] // "") }))
       }'
