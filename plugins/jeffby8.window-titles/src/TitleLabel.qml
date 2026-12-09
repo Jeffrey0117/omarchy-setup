@@ -54,10 +54,20 @@ PanelWindow {
   screen: home
   visible: !!service && service.titlesShown && !!info && !!home && info.title !== ""
   color: "transparent"
-  implicitWidth: pillWidth
-  implicitHeight: pillHeight
+  // A hand to the left of the focused window's pill, pointing at its name: a
+  // filled pill alone is easy to miss among terminals that look the same.
+  readonly property bool pointing: focused && !!info && info.total > 1
+  readonly property int handBox: Style.space(28)
+  readonly property int handRoom: pointing ? handBox + Style.space(4) : 0
+  readonly property int surfaceHeight: Math.max(pillHeight, pointing ? handBox : 0)
+
+  implicitWidth: pillWidth + handRoom
+  implicitHeight: surfaceHeight
   anchors { left: true; top: true }
-  margins { left: window.pillLeft - (home ? home.x : 0); top: window.pillTop - (home ? home.y : 0) }
+  margins {
+    left: window.pillLeft - window.handRoom - (home ? home.x : 0)
+    top: window.pillTop - Math.round((window.surfaceHeight - window.pillHeight) / 2) - (home ? home.y : 0)
+  }
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Top
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
@@ -70,8 +80,23 @@ PanelWindow {
     text: window.caption
   }
 
+  Text {
+    visible: window.pointing
+    textFormat: Text.PlainText
+    x: 0
+    width: window.handBox
+    height: parent.height
+    text: "\u{1F449}"
+    font.pixelSize: Math.round(window.handBox * 0.82)
+    horizontalAlignment: Text.AlignHCenter
+    verticalAlignment: Text.AlignVCenter
+  }
+
   Rectangle {
-    anchors.fill: parent
+    x: window.handRoom
+    width: window.pillWidth
+    height: window.pillHeight
+    anchors.verticalCenter: parent.verticalCenter
     radius: height / 2
     color: window.focused ? window.tint : Util.alpha(Commons.Color.background, 0.92)
     border.width: Math.max(1, Style.space(1))

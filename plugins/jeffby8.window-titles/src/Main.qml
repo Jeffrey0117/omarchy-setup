@@ -100,6 +100,33 @@ Item {
       changed = true
     }
     if (changed || Object.keys(next).length !== Object.keys(root.slots).length) root.slots = next
+    root.paintBorders()
+  }
+
+  // The focused window's border takes the window's own colour, so the glow
+  // round the window in use matches the label under it. Each window is told
+  // once; Hyprland keeps the colour for as long as the window lives.
+  property var painted: ({})
+  function borderHex(slot) {
+    var tint = Qt.hsla(root.hueOf(slot), 0.7, 0.66, 1)
+    function pair(part) {
+      var text = Math.round(Math.max(0, Math.min(1, part)) * 255).toString(16)
+      return text.length < 2 ? "0" + text : text
+    }
+    return pair(tint.r) + pair(tint.g) + pair(tint.b)
+  }
+  function paintBorders() {
+    var next = {}
+    for (var address in root.slots) {
+      var hex = root.borderHex(root.slots[address])
+      next[address] = hex
+      if (root.painted[address] === hex) continue
+      if (!/^(0x)?[0-9a-fA-F]+$/.test(address)) continue
+      var target = address.indexOf("0x") === 0 ? address : "0x" + address
+      Quickshell.execDetached(["hyprctl", "dispatch",
+        "hl.dsp.window.set_prop({window='address:" + target + "', prop='active_border_color', value='rgb(" + hex + ")'})"])
+    }
+    root.painted = next
   }
 
   Connections {

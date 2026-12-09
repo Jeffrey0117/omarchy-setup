@@ -4,8 +4,7 @@ import Quickshell.Io
 import qs.Commons
 import "Keys.js" as Keys
 
-// Shows the keys being pressed as a short row of keycaps at the bottom of the
-// screen, for a screen recording or to be sure of what was pressed: modifiers,
+// Shows the key just pressed as keycaps at the bottom of the screen, for a screen recording or to be sure of what was pressed: modifiers,
 // shortcuts, and function and media keys, but not ordinary typing. Off until
 // turned on with `omarchy-shell keycaps toggle`, since it shows every key,
 // passwords too. The keys are read by showmethekey-cli, which needs root to
@@ -19,13 +18,11 @@ Item {
 
   // Whether keys are being shown.
   property bool active: false
-  // The keys on show, oldest first: each a list of caps pressed together and
-  // how many times in a row.
+  // The press on show, as a list of one: its caps, pressed together.
   property var entries: []
   property int nextId: 0
-  readonly property int mostEntries: 6
-  // How long after the last key the row stays.
-  readonly property int lingerTime: 2200
+  // How long the press stays once nothing else is pressed.
+  readonly property int lingerTime: 1200
 
   // Modifiers held down, by name, each with the keys holding it.
   property var holding: ({})
@@ -33,16 +30,10 @@ Item {
   // that way, as a tap on Super is.
   property string loneModifier: ""
 
+  // Only the latest press is on show: it takes the place of the one before,
+  // rather than joining a row of them, which read as a history of keys.
   function show(caps) {
-    var list = root.entries.slice()
-    var last = list.length > 0 ? list[list.length - 1] : null
-    if (last && last.caps.join("\n") === caps.join("\n")) {
-      list[list.length - 1] = { id: last.id, caps: last.caps, count: last.count + 1 }
-    } else {
-      list.push({ id: root.nextId++, caps: caps, count: 1 })
-    }
-    while (list.length > root.mostEntries) list.shift()
-    root.entries = list
+    root.entries = [{ id: root.nextId++, caps: caps, count: 1 }]
     linger.restart()
   }
 
