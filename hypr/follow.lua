@@ -6,8 +6,8 @@
 --   dwindle    tiled at the top of the left column, as tall as a 16:9 video is
 --              for its width, with the window that was there moved under it.
 --   scrolling  docked: floating over a strip kept clear down the whole left
---              edge, so the columns scroll past beside it and Super + Left and
---              Right move among those alone.
+--              edge, with the columns beside it one at a time, so Super + Left
+--              and Right move among those alone.
 --
 -- A prototype.
 
@@ -44,6 +44,25 @@ local function set_strip(workspace, on)
     gaps_out = { top = gap, right = gap, bottom = gap, left = on and gap + DOCK_WIDTH + gap or gap },
   })
   stripped[workspace.id] = on or nil
+end
+
+-- The scrolling workspaces whose columns have been made a screenful wide.
+local widened = {}
+
+-- On the workspace in view: one column at a time beside the docked window, or
+-- the columns back at the width the config gives them.
+local function widen(workspace, on)
+  local active = hl.get_active_workspace()
+  if not workspace or not workspace.id or not active or active.id ~= workspace.id then
+    return
+  end
+  if workspace.tiled_layout ~= "scrolling" or (not on and not widened[workspace.id]) then
+    return
+  end
+  local ok, usual = pcall(hl.get_config, "scrolling:column_width")
+  local width = on and 1.0 or (ok and tonumber(usual) or 0.49)
+  hl.dispatch(hl.dsp.layout("colresize all " .. tostring(width)))
+  widened[workspace.id] = on or nil
 end
 
 local function follower()
@@ -114,6 +133,7 @@ local function dock(window, workspace)
   -- Again once the window has taken its size, which can shift it.
   later(function()
     hl.dispatch(hl.dsp.window.move({ x = x, y = y, relative = false, window = where }))
+    widen(workspace, true)
   end)
 end
 
@@ -188,7 +208,23 @@ local function guarded(action, ...)
 end
 
 hl.on("workspace.active", function(workspace)
-  guarded(settle, workspace or hl.get_active_workspace())
+  workspace = workspace or hl.get_active_workspace()
+  guarded(settle, workspace)
+  -- Let go of while elsewhere: the columns go back when the workspace is seen.
+  if not follower() then
+    guarded(widen, workspace, false)
+  end
+end)
+
+-- A window opened beside the docked one comes at the usual width.
+hl.on("window.open", function(window)
+  local docked_window = follower()
+  local workspace = window and window.workspace
+  if docked_window and docked(docked_window) and workspace and widened[workspace.id] then
+    later(function()
+      guarded(widen, workspace, true)
+    end)
+  end
 end)
 
 local function toggle()
@@ -198,6 +234,7 @@ local function toggle()
       tag(current, DOCKED, false)
       hl.dispatch(hl.dsp.window.float({ action = "off", window = target(current) }))
       clear_strip(current.workspace)
+      widen(current.workspace, false)
     end
     tag(current, TAG, false)
     hl.exec_cmd("omarchy-notification-send 'Follow window' 'Off'")
