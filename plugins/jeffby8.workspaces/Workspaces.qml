@@ -136,6 +136,19 @@ BarWidget {
     return slot === root.slots ? "0" : String(slot)
   }
 
+  // Each workspace has a gradient of its own, fixed by its number, that fills
+  // the tab of the one in use. Windows are told apart by plain colours, so a
+  // gradient always means a workspace.
+  readonly property var gradients: [
+    ["#6cb8ff", "#b28cff"], ["#ffb36c", "#ff7eb6"], ["#6ce5b0", "#6cc7ff"], ["#ffe46c", "#ff9a6c"], ["#ff8cc8", "#b98cff"],
+    ["#9be56c", "#e5e06c"], ["#6ce5e0", "#6c8cff"], ["#ff9a9a", "#ffcf8c"], ["#c5a3ff", "#7ee0ff"], ["#b0f09a", "#6ce5c0"]
+  ]
+  readonly property color tabText: "#0f1720"
+
+  function gradientOf(id) {
+    return root.gradients[(root.slotOf(id) - 1) % root.gradients.length]
+  }
+
   function dispatch(expression) {
     Hyprland.dispatch(expression)
   }
@@ -307,12 +320,32 @@ BarWidget {
         Layout.leftMargin: firstGuest && !root.vertical ? Style.space(6) : 0
         Layout.topMargin: firstGuest && root.vertical ? Style.space(6) : 0
 
+        readonly property bool tab: shown && !root.vertical
+        readonly property var tabColors: root.gradientOf(modelData)
+
+        Rectangle {
+          z: -1
+          visible: parent.tab
+          anchors.fill: parent
+          anchors.topMargin: Style.space(3)
+          anchors.bottomMargin: Style.space(3)
+          anchors.leftMargin: Style.space(2)
+          anchors.rightMargin: Style.space(2)
+          radius: Style.space(4)
+          gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: tabColors[0] }
+            GradientStop { position: 1; color: tabColors[1] }
+          }
+        }
+
         bar: root.bar
+        foreground: tab ? root.tabText : (root.bar ? root.bar.barForeground : Color.foreground)
         text: shown ? root.modeGlyph(root.activeMode) + (name !== "" ? "  " + name : "") : (slot === root.slots ? "0" : String(slot))
         opacity: occupied || shown ? 1 : 0.5
-        horizontalMargin: 6
+        horizontalMargin: tab ? 10 : 6
         verticalPadding: 6
-        fixedWidth: root.vertical ? root.barSize : (name !== "" ? -1 : Style.space(20))
+        fixedWidth: root.vertical ? root.barSize : (tab ? -1 : Style.space(20))
         fixedHeight: root.barSize
         onPressed: function() {
           if (shown) root.cycleLayout()
