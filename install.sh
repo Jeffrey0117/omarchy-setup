@@ -27,6 +27,17 @@ for plugin in "$repo"/plugins/*/; do
   omarchy plugin enable "$id" || echo "$id: enable it by hand with: omarchy plugin enable $id"
 done
 
+# Hyprland additions: each file in hypr/ is linked beside the user's own and
+# loaded from the end of hyprland.lua.
+hypr="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+for module in "$repo"/hypr/*.lua; do
+  name="$(basename "$module" .lua)"
+  ln -sfn "$module" "$hypr/$name.lua"
+  grep -q "require(\"hypr.$name\")" "$hypr/hyprland.lua" || printf '\n-- From ~/Projects/omarchy-setup.\nrequire("hypr.%s")\n' "$name" >> "$hypr/hyprland.lua"
+done
+hyprctl reload >/dev/null 2>&1 || true
+command -v showmethekey-gtk >/dev/null || echo "for Super + Shift + K: sudo pacman -S showmethekey"
+
 if [[ ! -e $config/shell.json ]]; then
   cp "$repo/shell.json" "$config/shell.json"
   echo "installed shell.json"
