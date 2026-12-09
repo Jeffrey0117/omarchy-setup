@@ -3,21 +3,34 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 import "Keys.js" as Keys
+import "History.js" as History
 
-// Shows the key just pressed as keycaps at the bottom of the screen, for a screen recording or to be sure of what was pressed: modifiers,
-// shortcuts, and function and media keys, but not ordinary typing. Off until
-// turned on with `omarchy-shell keycaps toggle`, since it shows every key,
-// passwords too. The keys are read by showmethekey-cli, which needs root to
-// see the keyboard from outside the focused window and so asks for the
-// password each time this starts.
+// The keys that are easy to press without meaning to: modifiers, shortcuts,
+// and function and media keys, but not ordinary typing.
+//
+// They are kept as a record of the last presses, to look back at when
+// something happened and it is not clear what was pressed: `omarchy-shell
+// keycaps history`. And they can be shown as they are pressed, as keycaps at
+// the bottom of the screen: `omarchy-shell keycaps toggle`.
+//
+// The keys are read by showmethekey-cli, which needs root to see the keyboard
+// from outside the focused window. It is started with the shell, so the
+// password is asked for once, at login, and the record is being kept when it
+// is wanted. Nothing is written down: the record lives in this process and
+// goes with it.
 Item {
   id: root
 
   property var shell: null
   property var manifest: null
 
-  // Whether keys are being shown.
+  // Whether keys are being read.
   property bool active: false
+  // Whether they are shown as they are pressed.
+  property bool displayed: false
+  // The record, oldest first: { t, caps, count }.
+  property var history: []
+  property bool historyShown: false
   // The press on show, as a list of one: its caps, pressed together.
   property var entries: []
   property int nextId: 0
@@ -37,6 +50,14 @@ Item {
     linger.restart()
   }
 
+  // A press worth keeping: into the record, and onto the screen if presses
+  // are being shown. While the record is open nothing is added to it: what is
+  // pressed then is pressed to read or close it.
+  function pressed(caps) {
+    if (!root.historyShown) root.history = History.add(root.history, caps, Date.now())
+    if (root.displayed) root.show(caps)
+  }
+
   function keyEvent(event) {
     var modifier = Keys.modifier(event.key)
     if (modifier) {
@@ -49,13 +70,13 @@ Item {
       if (event.pressed) root.loneModifier = event.key
       else if (root.loneModifier === event.key) {
         root.loneModifier = ""
-        root.show([Keys.label(event.key)])
+        root.pressed([Keys.label(event.key)])
       }
       return
     }
     if (!event.pressed) return
     root.loneModifier = ""
-    if (Keys.worthShowing(root.holding, event.key)) root.show(Keys.chord(root.holding, event.key))
+    if (Keys.worthShowing(root.holding, event.key)) root.pressed(Keys.chord(root.holding, event.key))
   }
 
   function readLine(line) {
@@ -70,15 +91,26 @@ Item {
     reader.running = true
   }
 
-  function stop() {
-    if (!reader.running) return
-    // The reader runs as root, out of reach of a signal from here; it leaves
-    // when told to on its input.
-    reader.write("stop\n")
-    root.active = false
-    root.entries = []
-    root.show(["Keys off"])
+  // Turns the showing of presses on and off; the reading goes on either way.
+  function setDisplayed(on) {
+    root.displayed = on
+    root.show([on ? "Keys on" : "Keys off"])
+    if (on) root.start()
   }
+
+  function toggleHistory() {
+    if (root.historyShown) { root.historyShown = false; return }
+    // Less the shortcut that asked for it.
+    root.history = History.withoutOpener(root.history, Date.now(), 600)
+    root.historyShown = true
+    root.start()
+  }
+
+  // Started a little after the shell, once its password dialog can answer.
+  // The dialog not being there yet is tried again; the password being turned
+  // down is not, and the next toggle or look at the record asks afresh.
+  property int startTries: 0
+  Timer { id: startSoon; interval: 4000; running: true; onTriggered: root.start() }
 
   Timer { id: linger; interval: root.lingerTime; onTriggered: root.entries = [] }
 
@@ -89,16 +121,20 @@ Item {
     stdout: SplitParser {
       onRead: function(line) {
         // The first line out means the password was given and keys are coming.
-        if (!root.active) {
-          root.active = true
-          root.show(["Keys on"])
-        }
+        root.active = true
         root.readLine(line)
       }
     }
-    onExited: {
+    onExited: function(exitCode) {
+      var wasActive = root.active
       root.active = false
       root.holding = ({})
+      // 127 is pkexec finding nobody to ask.
+      if (!wasActive && exitCode === 127 && root.startTries < 3) {
+        root.startTries++
+        startSoon.interval = 6000
+        startSoon.restart()
+      }
     }
   }
 
@@ -106,17 +142,27 @@ Item {
 
   ShellIpc {
     target: "keycaps"
-    function toggle(): string {
-      if (reader.running) { root.stop(); return "off" }
-      root.start()
-      return "starting"
+    function toggle(): string { root.setDisplayed(!root.displayed); return root.displayed ? "on" : "off" }
+    function on(): string { root.setDisplayed(true); return "on" }
+    function off(): string { root.setDisplayed(false); return "off" }
+    function history(): string { root.toggleHistory(); return root.historyShown ? "shown" : "hidden" }
+    function state(): string {
+      return JSON.stringify({ reading: root.active ? "yes" : reader.running ? "starting" : "no", displayed: root.displayed, kept: root.history.length })
     }
-    function on(): string { root.start(); return "starting" }
-    function off(): string { root.stop(); return "off" }
-    function state(): string { return root.active ? "on" : reader.running ? "starting" : "off" }
-    // Shows a line as if showmethekey-cli had sent it, to look at the keycaps
-    // without the password.
+    // Takes a line as if showmethekey-cli had sent it, to try the keycaps and
+    // the record without the password.
     function feed(line: string): string { root.readLine(line); return "ok" }
+    function historyState(): string { return JSON.stringify(root.history) }
+  }
+
+  LazyLoader {
+    active: root.historyShown
+
+    HistoryPanel {
+      history: root.history
+      reading: root.active
+      onDismissed: root.historyShown = false
+    }
   }
 
   KeycapsWindow { service: root }
