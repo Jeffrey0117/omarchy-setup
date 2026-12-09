@@ -47,6 +47,7 @@ Item {
         index: 1,
         total: 1,
         floating: !!ipc.floating,
+        pinned: TitlesModel.hasTag(ipc.tags, "pinned-left"),
         covered: false,
         x: place.x, y: place.y, width: place.width, height: place.height
       }

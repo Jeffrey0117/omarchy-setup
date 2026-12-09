@@ -30,8 +30,9 @@ PanelWindow {
 
   readonly property bool focused: !!info && info.focused
   // Which of the workspace's windows this is, and of how many, ahead of the
-  // title: "2/3". Left out of a window that is alone.
-  readonly property string caption: !info ? "" : (info.total > 1 ? info.index + "/" + info.total + "  " : "") + info.title
+  // title: "2/3". Left out of a window that is alone. A window pinned to the
+  // left has a pin there instead: Super + Left and Right pass it by.
+  readonly property string caption: !info ? "" : (info.pinned ? "\ud83d\udccc " : info.total > 1 ? info.index + "/" + info.total + "  " : "") + info.title
   // Outside the pill, a dot for each window before this one to its left and
   // for each after to its right: what Super + Left and Right lead to.
   readonly property int most: 6
