@@ -21,11 +21,13 @@ PanelWindow {
   readonly property int entryGap: Style.space(12)
   // Low enough to clear the line being typed at the foot of a terminal.
   readonly property int fromBottom: Style.space(10)
-  // See-through enough that what is under the caps can still be read.
-  readonly property real strength: 0.7
-  readonly property color face: Commons.Color.foreground
-  readonly property color side: Qt.darker(Commons.Color.foreground, 1.7)
-  readonly property color legend: Commons.Color.background
+  // Glass caps: the face lets what is under it through, and only the rim and
+  // the legend are solid, so the cap reads without hiding the screen.
+  readonly property color face: Util.alpha(Commons.Color.foreground, 0.16)
+  readonly property color side: Util.alpha(Commons.Color.foreground, 0.3)
+  readonly property color rim: Util.alpha(Commons.Color.foreground, 0.75)
+  readonly property color legend: Commons.Color.foreground
+  readonly property color legendEdge: Commons.Color.background
 
   visible: entries.length > 0
   color: "transparent"
@@ -57,7 +59,7 @@ PanelWindow {
       radius: Style.space(6)
       color: window.face
       border.width: Math.max(1, Style.space(1))
-      border.color: Qt.darker(window.face, 1.25)
+      border.color: window.rim
 
       Text {
         id: text
@@ -65,6 +67,10 @@ PanelWindow {
         anchors.centerIn: parent
         text: keycap.legend
         color: window.legend
+        // An edge in the screen's own colour keeps the legend readable over
+        // light and dark alike.
+        style: Text.Outline
+        styleColor: window.legendEdge
         font.family: Style.font.family
         font.pixelSize: Style.font.subtitle
         font.bold: true
@@ -76,7 +82,6 @@ PanelWindow {
     id: row
     anchors.centerIn: parent
     spacing: window.entryGap
-    opacity: window.strength
 
     Repeater {
       model: window.entries
@@ -101,9 +106,9 @@ PanelWindow {
           height: window.capHeight
           verticalAlignment: Text.AlignVCenter
           text: "×" + entry.modelData.count
-          color: window.face
+          color: window.legend
           style: Text.Outline
-          styleColor: window.legend
+          styleColor: window.legendEdge
           font.family: Style.font.family
           font.pixelSize: Style.font.subtitle
           font.bold: true
