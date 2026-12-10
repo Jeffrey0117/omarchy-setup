@@ -407,13 +407,19 @@ case "${1:-list}" in
     superseded=$(
       while read -r stamp file; do
         [[ -n $file ]] || continue
-        parent=$(grep -a -m 1 '"type":"derived-from"' "$file" | jq -r '.sessions[]? | select(.via == "fork") | .id' 2>/dev/null | head -n 1 || true)
+        derived=$(grep -a -m 1 '"type":"derived-from"' "$file" || true)
+        [[ -n $derived ]] || continue
+        parent=$(jq -r '.sessions[]? | select(.via == "fork") | .id' <<<"$derived" 2>/dev/null | head -n 1 || true)
         [[ $parent =~ ^[0-9a-f-]{36}$ ]] || continue
         older=$(awk -v parent="/$parent.jsonl" -v stamp="$stamp" 'index($2, parent) && $1 < stamp { print 1; exit }' <<<"$recent")
         [[ -z $older ]] || echo "$parent"
-      done <<<"$recent" | jq -Rsc 'split("\n") | map(select(. != ""))'
+      done <<<"$recent"
     )
-    held=$(jq -c --argjson live "$live" '[ .[].id ] + [ $live[] | select(.kind == "interactive") | .id ]' <<<"$open")
+    held=$(jq -r --argjson live "$live" '.[].id, ($live[] | select(.kind == "interactive") | .id)' <<<"$open")
+    behind=$(jq -r '.[] | select(.kind == "bg") | .id' <<<"$live")
+    # Whether an id is among those of a list, one to a line: asked of every
+    # saved session, so without starting anything to find out.
+    among() { [[ $'\n'"$1"$'\n' == *$'\n'"$2"$'\n'* ]]; }
     # One put to rest and running again is no longer at rest.
     resting=$(asleep)
     awake=$(jq -c --argjson live "$live" 'with_entries(select(.key as $id | any($live[]; .id == $id) | not))' <<<"$resting")
@@ -422,13 +428,14 @@ case "${1:-list}" in
       echo "$awake" >"$ASLEEP.new" && mv "$ASLEEP.new" "$ASLEEP"
       resting=$awake
     fi
+    rested=$(jq -r 'keys[]' <<<"$resting")
     closed=$(
       while read -r stamp file; do
         [[ -n $file ]] || continue
         id=$(basename "$file" .jsonl)
         [[ $id =~ ^[0-9a-f-]{36}$ ]] || continue
-        jq -e --arg id "$id" 'index($id) != null' <<<"$held" >/dev/null && continue
-        jq -e --arg id "$id" 'index($id) != null' <<<"$superseded" >/dev/null && continue
+        among "$held" "$id" && continue
+        among "$superseded" "$id" && continue
         title=$(grep -a '"type":"ai-title"' "$file" | tail -n 1 | jq -r '.aiTitle // empty' 2>/dev/null || true)
         if [[ -z $title ]]; then
           title=$(grep -a '"type":"last-prompt"' "$file" | tail -n 1 | jq -r '.lastPrompt // empty' 2>/dev/null || true)
@@ -437,7 +444,7 @@ case "${1:-list}" in
         cwd=$(grep -a -m 1 -o '"cwd":"[^"]*"' "$file" | head -n 1 | sed 's/^"cwd":"//; s/"$//' || true)
         # One still running in the background, its window gone: it is listed
         # as alive, with what it last said, and going to it opens a window.
-        if jq -e --arg id "$id" 'any(.[]; .kind == "bg" and .id == $id)' <<<"$live" >/dev/null; then
+        if among "$behind" "$id"; then
           shown=$title
           words
           jq -nc --arg id "$id" --arg title "${shown:0:80}" --arg cwd "${cwd:-$HOME}" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg stale "$stale" \
@@ -447,7 +454,7 @@ case "${1:-list}" in
         fi
         # One put to rest for want of memory is listed as it was, with what
         # it last said: saying something to it starts it again.
-        if jq -e --arg id "$id" 'has($id)' <<<"$resting" >/dev/null; then
+        if among "$rested" "$id"; then
           shown=$title
           words
           jq -nc --arg id "$id" --arg title "${shown:0:80}" --arg cwd "${cwd:-$HOME}" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg stale "$stale" \

@@ -392,6 +392,7 @@ Item {
   function readSessions() {
     var toplevels = Hyprland.toplevels.values
     var found = []
+    var gone = root.gone
     for (var i = 0; i < toplevels.length; i++) {
       var toplevel = toplevels[i]
       var address = String(toplevel.address || "")
@@ -401,6 +402,7 @@ Item {
       // the helper having found one there: a window attached to a session in
       // the background carries no mark.
       if (!address || !(busy || TitlesModel.isIdle(title) || root.sessionOf(address))) continue
+      if (gone[address] || gone[root.sessionOf(address)]) continue
       var workspace = toplevel.workspace ? toplevel.workspace.id : 0
       if (!(workspace > 0)) continue
       found.push({
@@ -426,6 +428,7 @@ Item {
     var closed = root.known.closed || []
     for (var c = 0; c < closed.length; c++) {
       var past = closed[c]
+      if (gone[past.id] && (past.alive || past.asleep)) continue
       var folder = root.shortFolder(past.cwd)
       // One kept in tmux whose window has gone is still running: it is said
       // things to all the same, and going to it opens a window on it.
@@ -573,7 +576,23 @@ Item {
   // put to rest (helper/sessions reap). It stays in the list.
   Timer { interval: 60000; running: true; repeat: true; onTriggered: Quickshell.execDetached([root.helper, "reap"]) }
 
+  // A session closed from the list leaves it at once: ending it and reading
+  // the sessions again takes a second or two, and the row would sit there
+  // meanwhile as if nothing had been done. By window and by session, until
+  // long enough after for the sessions to have been read without it.
+  property var gone: ({})
+  function leave(session) {
+    var next = Object.assign({}, root.gone)
+    if (session.address) next[session.address] = true
+    if (session.id) next[session.id] = true
+    root.gone = next
+    root.sessionList = root.readSessions()
+    forgetGone.restart()
+  }
+  Timer { id: forgetGone; interval: 8000; onTriggered: root.gone = ({}) }
+
   function closeSession(session) {
+    if (!session.closed) root.leave(session)
     if (session.asleep) {
       Quickshell.execDetached([root.helper, "forget", session.id])
       afterClose.restart()
