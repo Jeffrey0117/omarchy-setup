@@ -430,8 +430,8 @@ Item {
   }
 
   // Says something to an open session, as if typed in its window and Enter
-  // pressed. The list stays up but lets go of the keyboard meanwhile: the
-  // helper needs the session's window to hold it for a moment.
+  // pressed. The list is hidden meanwhile and comes back after: the helper
+  // needs the session's window to hold the keyboard for a moment.
   property var toSay: null
   property bool yielding: false
   function say(session, text) {
@@ -442,7 +442,7 @@ Item {
   }
   Timer {
     id: sayNow
-    interval: 200
+    interval: 300
     onTriggered: {
       if (!root.toSay) return
       Quickshell.execDetached([root.helper, "send", root.toSay.address, root.toSay.text])

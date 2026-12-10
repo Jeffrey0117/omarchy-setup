@@ -21,8 +21,8 @@ PanelWindow {
   // { closed, address, id, title, named, where, last, reply, busy, done, hue }
   property var sessions: []
   property int chosen: 0
-  // Given up for a moment while something said is put into a session's
-  // window, which has to hold the keyboard to take it.
+  // Hidden for a moment while something said is put into a session's window,
+  // which has to hold the keyboard to take it.
   property bool yielding: false
 
   signal picked(var session)
@@ -41,6 +41,10 @@ PanelWindow {
   // What was said from here, by window, until the session's own record of
   // what it was last asked has caught up.
   property var sent: ({})
+  property real sentAt: 0
+  property real now: 0
+  // Not taken up by the session this long after: it likely never arrived.
+  readonly property bool lost: waiting !== "" && now - sentAt > 12000
   readonly property string waiting: {
     if (!session || session.closed) return ""
     var text = sent[session.address] || ""
@@ -75,6 +79,8 @@ PanelWindow {
       for (var key in sent) next[key] = sent[key]
       next[session.address] = text
       sent = next
+      sentAt = Date.now()
+      now = sentAt
       said(session, text)
       field.text = ""
     }
@@ -84,10 +90,13 @@ PanelWindow {
   anchors { top: true; bottom: true; left: true; right: true }
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
-  WlrLayershell.keyboardFocus: panel.yielding ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+  WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+  // Out of the way altogether meanwhile: a layer that is on show keeps the
+  // keyboard, and what is pasted for the session lands back in this line.
+  visible: !panel.yielding
   WlrLayershell.namespace: "window-titles-sessions"
 
-  onYieldingChanged: if (!yielding) field.forceActiveFocus()
+  onYieldingChanged: if (!yielding) { field.text = ""; field.forceActiveFocus() }
 
   // A click anywhere off the card leaves.
   MouseArea {
@@ -344,7 +353,7 @@ PanelWindow {
           Text {
             visible: !!panel.session && !panel.session.closed
             textFormat: Text.PlainText
-            text: !panel.session ? "" : panel.session.busy ? "● 在跑…" : panel.waiting !== "" ? "已送出" : panel.session.done ? "✓ 做完了" : "等你"
+            text: !panel.session ? "" : panel.lost ? "好像沒送到：它沒有收到這句，再送一次看看" : panel.waiting !== "" ? "送出中…" : panel.session.busy ? "● 在跑…" : panel.session.done ? "✓ 做完了" : "等你"
             color: panel.tint
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
@@ -451,6 +460,8 @@ PanelWindow {
       font.pixelSize: Style.font.caption
     }
   }
+
+  Timer { interval: 1000; running: panel.waiting !== ""; repeat: true; onTriggered: panel.now = Date.now() }
 
   Component.onCompleted: field.forceActiveFocus()
 }
