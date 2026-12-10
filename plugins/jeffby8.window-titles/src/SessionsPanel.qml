@@ -7,8 +7,8 @@ import "Markdown.js" as Markdown
 
 // Every Claude Code session, as an inbox. On the left the sessions, each in
 // the colour its window's label has, set out as mail is: the answers not yet
-// read on top, then the ones read and waiting to be answered, then the ones
-// sent off and at work, then the ones closed lately. Opening it is reading
+// read on top, then the ones sent off and at work, then the ones read and
+// waiting to be answered, then the ones closed lately. Opening it is reading
 // what has come in, top to bottom. On the right the chosen one: what was last
 // asked of it and what it answered, and under that a line to type the next
 // thing to say, as in the session itself.
@@ -80,7 +80,7 @@ PanelWindow {
   // trays are set answers first, or turned over to put the ones at work
   // first (Ctrl + K, S).
   property bool answersFirst: true
-  readonly property var trays: answersFirst ? ["new", "read", "working", "closed", "draft"] : ["working", "read", "new", "closed", "draft"]
+  readonly property var trays: answersFirst ? ["new", "working", "read", "closed", "draft"] : ["working", "new", "read", "closed", "draft"]
   function keyOf(one) { return one.address || one.id }
   function trayOf(one) {
     return one.draft ? "draft" : one.closed ? "closed" : one.busy ? "working" : one.done ? "new" : "read"
