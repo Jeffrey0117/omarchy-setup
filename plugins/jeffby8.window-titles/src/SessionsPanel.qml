@@ -268,6 +268,11 @@ PanelWindow {
   // What the answer on show was asked: what was said from here, until the
   // session's record has caught up with it.
   readonly property string askedText: !session ? "" : pending && waiting === "" && String(session.last || "") === pending.last ? pending.text : String(session.last || "")
+  // The answer on show is to something asked before: what was last asked,
+  // from here or in the session's own window, has no words in answer yet.
+  // Then it reads as a chat does: the old answer, and under it what was asked.
+  readonly property bool stale: !!session && !session.closed && (!!session.stale || waiting !== "")
+  readonly property string askedBelow: waiting !== "" ? waiting : stale ? askedText : ""
   // Said and not yet taken up: on its way. Then taken up: at work.
   readonly property bool onItsWay: waiting !== "" && !pending.ran && !lost
   readonly property bool atWork: !!session && !session.closed && !onItsWay && !lost && (!!session.busy || waiting !== "")
@@ -689,7 +694,7 @@ PanelWindow {
         function toEnd() { contentY = Math.max(0, contentHeight - height) }
         // An answer is read from its start, where its conclusion is; with
         // something just said from here on its way, the end is in view.
-        function settle() { if (panel.waiting !== "") toEnd(); else contentY = 0 }
+        function settle() { if (panel.stale) toEnd(); else contentY = 0 }
         function page(direction) {
           contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), contentY + direction * height * 0.8))
         }
@@ -703,7 +708,7 @@ PanelWindow {
           // What was asked: to the right, as one's own side of a chat is, no
           // wider than its words, so whose turn each piece is shows at a glance.
           Rectangle {
-            visible: !!panel.session && !panel.session.closed && panel.askedText !== ""
+            visible: !!panel.session && !panel.session.closed && panel.askedText !== "" && !panel.stale
             width: asked.width + Style.space(24)
             x: parent.width - width
             height: asked.height + Style.space(18)
@@ -778,7 +783,7 @@ PanelWindow {
           // What was just said from here, on its way.
           Rectangle {
             id: saidCard
-            visible: panel.waiting !== ""
+            visible: panel.askedBelow !== ""
             width: saidText.width + Style.space(24)
             x: parent.width - width
             height: saidText.height + Style.space(14)
@@ -794,7 +799,7 @@ PanelWindow {
               y: Style.space(7)
               width: Math.min(implicitWidth, words.width * 0.82 - Style.space(24))
               wrapMode: Text.Wrap
-              text: panel.waiting
+              text: panel.askedBelow
               color: Commons.Color.foreground
               font.family: panel.readingFamily
               font.pixelSize: panel.readingSize - 1

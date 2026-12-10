@@ -368,6 +368,10 @@ Item {
     var entry = root.entryOf(address)
     return entry && entry.tmux ? String(entry.tmux) : ""
   }
+  function staleOf(address) {
+    var entry = root.entryOf(address)
+    return !!(entry && entry.stale)
+  }
   function replyOf(address) {
     var entry = root.entryOf(address)
     return entry && entry.reply ? String(entry.reply) : ""
@@ -408,6 +412,7 @@ Item {
         where: "工作區 " + workspace + root.detailOf(address),
         last: root.lastOf(address),
         reply: root.replyOf(address),
+        stale: root.staleOf(address),
         tmux: root.tmuxOf(address),
         workspace: workspace,
         busy: busy,
@@ -438,6 +443,7 @@ Item {
           where: folder + "  ·  沒有視窗，在背景",
           last: String(past.last || ""),
           reply: String(past.reply || ""),
+          stale: !!past.stale,
           busy: TitlesModel.isBusy(pane) || String(past.status || "") === "busy",
           done: false,
           hue: 0,

@@ -241,19 +241,27 @@ case "${1:-list}" in
     words() {
       local file
       file=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null)
-      last=""; reply=""; title=""
+      last=""; reply=""; title=""; stale=""
+      local asked answered
       [[ -n $file ]] || return 0
       # What was asked is its newest message from the user that is words: not
       # a tool's result, nor a note from the harness. The record Claude Code
       # keeps of the last prompt is a turn behind while it works, so that is
       # only fallen back on.
-      last=$(tac "$file" | grep -a '"type":"user"' | grep -a -v -m 8 '"tool_use_id"' \
-        | jq -rs '[ .[] | select(.type == "user" and (.isMeta | not) and (.isSidechain | not))
-                    | (.message.content | if type == "string" then . else ([ .[]? | select(.type == "text") | .text ] | join("\n")) end)
-                    | select(. != "" and (startswith("<") | not)) ] | first // ""' 2>/dev/null || true)
+      asked=$(tac "$file" | grep -a '"type":"user"' | grep -a -v -m 8 '"tool_use_id"' \
+        | jq -cs '[ .[] | select(.type == "user" and (.isMeta | not) and (.isSidechain | not))
+                    | { at: (.timestamp // ""), text: (.message.content | if type == "string" then . else ([ .[]? | select(.type == "text") | .text ] | join("\n")) end) }
+                    | select(.text != "" and (.text | startswith("<") | not)) ] | first // {}' 2>/dev/null | head -n 1 || true)
+      [[ -n $asked ]] || asked='{}'
+      last=$(jq -r '.text // ""' <<<"$asked")
       [[ -n $last ]] || last=$(tac "$file" | grep -a -m 1 '"type":"last-prompt"' | jq -r '.lastPrompt // empty' 2>/dev/null || true)
-      reply=$(tac "$file" | grep -a -m 15 '"type":"assistant"' \
-        | jq -rs '[ .[] | [ .message.content[]? | select(.type == "text") | .text ] | join("\n") | select(. != "") ] | first // ""' 2>/dev/null || true)
+      answered=$(tac "$file" | grep -a -m 15 '"type":"assistant"' \
+        | jq -cs '[ .[] | { at: (.timestamp // ""), text: ([ .message.content[]? | select(.type == "text") | .text ] | join("\n")) } | select(.text != "") ] | first // {}' 2>/dev/null | head -n 1 || true)
+      [[ -n $answered ]] || answered='{}'
+      reply=$(jq -r '.text // ""' <<<"$answered")
+      # The answer on record is to something asked before: what was last
+      # asked has had no words in answer yet.
+      stale=$(jq -rn --argjson asked "$asked" --argjson answered "$answered" 'if ($asked.at // "") != "" and ($answered.at // "") != "" and $asked.at > $answered.at then "1" else "" end' 2>/dev/null || true)
       title=$(tac "$file" | grep -a -m 1 '"type":"ai-title"' | jq -r '.aiTitle // empty' 2>/dev/null || true)
     }
     panes=$(tm list-panes -a -F '#{pane_pid} #{session_name}' || true)
@@ -282,8 +290,8 @@ case "${1:-list}" in
             # Nothing attached: alive, with no window.
             words
             pane=$(tm display-message -p -t "=$kept:" '#{pane_title}' || true)
-            jq -nc --arg id "$id" --arg kept "$kept" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg title "${title:0:80}" --arg pane "$pane" \
-              '{ ("kept:" + $kept): { id: $id, tmux: $kept, last: $last, reply: $reply, title: $title, pane: $pane } }'
+            jq -nc --arg id "$id" --arg kept "$kept" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg title "${title:0:80}" --arg pane "$pane" --arg stale "$stale" \
+              '{ ("kept:" + $kept): { id: $id, tmux: $kept, last: $last, reply: $reply, stale: ($stale == "1"), title: $title, pane: $pane } }'
             continue
           fi
         fi
@@ -293,8 +301,8 @@ case "${1:-list}" in
           address=$(jq -r --argjson pid "$parent" 'first(.[] | select(.pid == $pid) | .address) // empty' <<<"$windows")
           if [[ -n $address ]]; then
             words
-            jq -nc --arg address "$address" --arg id "$id" --arg kept "$kept" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" \
-              '{ ($address): { id: $id, tmux: $kept, last: $last, reply: $reply } }'
+            jq -nc --arg address "$address" --arg id "$id" --arg kept "$kept" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg stale "$stale" \
+              '{ ($address): { id: $id, tmux: $kept, last: $last, reply: $reply, stale: ($stale == "1") } }'
             break
           fi
         done
@@ -336,9 +344,9 @@ case "${1:-list}" in
         if jq -e --arg id "$id" 'any(.[]; .kind == "bg" and .id == $id)' <<<"$live" >/dev/null; then
           shown=$title
           words
-          jq -nc --arg id "$id" --arg title "${shown:0:80}" --arg cwd "${cwd:-$HOME}" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" \
+          jq -nc --arg id "$id" --arg title "${shown:0:80}" --arg cwd "${cwd:-$HOME}" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg stale "$stale" \
             --arg status "$(jq -r --arg id "$id" 'first(.[] | select(.kind == "bg" and .id == $id) | .status) // ""' <<<"$live")" \
-            '{ id: $id, alive: true, tmux: "", pane: "", status: $status, title: $title, cwd: $cwd, ago: 0, last: $last, reply: $reply }'
+            '{ id: $id, alive: true, tmux: "", pane: "", status: $status, title: $title, cwd: $cwd, ago: 0, last: $last, reply: $reply, stale: ($stale == "1") }'
           continue
         fi
         jq -nc --arg id "$id" --arg title "${title:0:80}" --arg cwd "${cwd:-$HOME}" --argjson ago "$((now - ${stamp%.*}))" \
@@ -355,13 +363,13 @@ case "${1:-list}" in
     jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" --argjson live "$live" --argjson now "$now" --arg dir "$CLAUDE_DIR" '
       {
         open: ($open | with_entries(select(.key | startswith("0x"))) | with_entries(.value as $session | ($live | map(select(.id == $session.id)) | first) as $running
-          | .value = { id: $session.id, last: $session.last, reply: ($session.reply // ""), tmux: ($session.tmux // ""),
+          | .value = { id: $session.id, last: $session.last, reply: ($session.reply // ""), stale: ($session.stale // false), tmux: ($session.tmux // ""),
                        name: ($names[$session.id] // (if $running.kind == "bg" then ($running.title // "") else "" end)),
                        record: (if $running.kind == "bg" or ($session.tmux // "") != "" then "\($dir)/sessions/\($running.pid).json" else "" end),
                        cwd: ($running.cwd // ""), age: ($now - ($running.started // $now)) })),
         closed: ([ $open | to_entries[] | select(.key | startswith("kept:")) | .value as $session
                    | ($live | map(select(.id == $session.id)) | first) as $running
-                   | { id: $session.id, alive: true, tmux: $session.tmux, pane: $session.pane, status: ($running.status // ""), last: $session.last, reply: $session.reply,
+                   | { id: $session.id, alive: true, tmux: $session.tmux, pane: $session.pane, status: ($running.status // ""), last: $session.last, reply: $session.reply, stale: ($session.stale // false),
                        title: (if $session.title != "" then $session.title elif $session.last != "" then $session.last[0:80] else "Claude Code" end),
                        cwd: ($running.cwd // ""), ago: 0, name: ($names[$session.id] // "") } ]
                  + ($closed | map(. + { name: ($names[.id] // "") })))
