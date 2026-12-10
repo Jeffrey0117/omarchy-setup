@@ -1,0 +1,200 @@
+/* Ads and consent banners, wherever the page is shown as Cambridge drew it. */
+iframe,
+ins.adsbygoogle,
+[id^="ad_"],
+[id^="google_ads"],
+[id^="div-gpt-ad"],
+[class*="am-default"],
+[id*="onetrust"],
+[class*="onetrust"] {
+  display: none !important;
+}
+
+#cc-app { display: none; }
+
+html.cc-app-on,
+html.cc-app-on body {
+  overflow: hidden !important;
+  background: #101c2c !important;
+}
+
+html.cc-app-on body > *:not(#cc-app) { display: none !important; }
+
+html.cc-app-on #cc-app {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 22px 34px 12px;
+  background: #101c2c;
+  color: #e6edf5;
+  font: 400 19px/1.55 "Noto Sans CJK TC", "Noto Sans TC", system-ui, sans-serif;
+  text-align: left;
+}
+
+#cc-app *, #cc-app *::before, #cc-app *::after { box-sizing: border-box; }
+
+#cc-app .cc-search { position: relative; }
+
+#cc-app .cc-search input {
+  width: 100%;
+  padding: 10px 18px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  outline: none;
+  background: #1b2c42;
+  color: #e6edf5;
+  font-weight: 500;
+  font-size: 20px;
+  line-height: 1.3;
+  font-family: inherit;
+}
+
+#cc-app .cc-search input:focus { border-color: #6cb8ff; }
+
+#cc-app .cc-suggest {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 12px;
+  background: #1b2c42;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+#cc-app .cc-suggest[hidden] { display: none; }
+#cc-app .cc-suggest li { padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 20px; }
+#cc-app .cc-suggest li.cc-picked, #cc-app .cc-suggest li:hover { background: #6cb8ff; color: #0f1720; }
+
+#cc-app .cc-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 8px; }
+#cc-app .cc-word { margin: 0 8px 0 0; color: #ffffff; font: 800 64px/1.05 inherit; font-family: inherit; letter-spacing: -0.5px; }
+
+#cc-app .cc-pron {
+  padding: 5px 13px;
+  border: 0;
+  border-radius: 999px;
+  background: #1b2c42;
+  color: #a9bdd4;
+  font-weight: 500;
+  font-size: 17px;
+  line-height: 1.3;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+#cc-app .cc-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none; }
+
+#cc-app .cc-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  padding: 8px 15px;
+  border: 0;
+  border-radius: 12px;
+  background: #1b2c42;
+  color: #a9bdd4;
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.3;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#cc-app .cc-tab > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+#cc-app .cc-tab.cc-active { background: linear-gradient(90deg, #6cb8ff, #b28cff); color: #0f1720; }
+#cc-app .cc-key { opacity: 0.6; font-size: 13px; }
+#cc-app .cc-pos { font-style: italic; font-weight: 500; opacity: 0.8; }
+
+#cc-app .cc-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 4px 16px 0; scrollbar-width: thin; }
+#cc-app .cc-phrase { margin-bottom: 6px; color: #ffe46c; font-weight: 700; font-size: 21px; }
+#cc-app .cc-num { margin-right: 10px; color: #6cb8ff; font-weight: 800; }
+#cc-app .cc-level { margin-right: 8px; padding: 1px 8px; border-radius: 6px; background: #6ce5b0; color: #0f1720; font-size: 14px; font-weight: 800; }
+#cc-app .cc-gram { margin-right: 8px; color: #7f95ad; font-size: 16px; }
+#cc-app .cc-zh { margin-top: 6px; color: #ffffff; font-size: 27px; font-weight: 700; line-height: 1.35; }
+
+#cc-app .cc-hint { flex: none; padding-top: 8px; color: #5f7690; font-size: 13.5px; text-align: center; }
+#cc-app .cc-miss { margin: 28px 0 16px; color: #a9bdd4; font-size: 22px; }
+#cc-app .cc-guesses { display: flex; flex-wrap: wrap; gap: 10px; }
+#cc-app .cc-guess { padding: 8px 16px; border-radius: 12px; background: #1b2c42; color: #e6edf5; font-size: 21px; text-decoration: none; }
+#cc-app .cc-guess:hover, #cc-app .cc-guess:focus { background: #6cb8ff; color: #0f1720; }
+
+/* Cambridge's pages keep the body unseen until their own script has run, and
+   for eight seconds when it has not; the app does not wait for that. */
+html.cc-app-on body {
+  visibility: visible !important;
+  opacity: 1 !important;
+  animation: none !important;
+}
+
+html.cc-app-on #cc-app { visibility: visible !important; }
+
+/* With no word yet, the window is one large box to type in, as Big Type is. */
+#cc-app .cc-head.cc-big { margin-top: 22vh; }
+#cc-app .cc-head.cc-big input { padding: 18px 28px; border-radius: 20px; font-size: 52px; font-weight: 700; text-align: center; border-color: #6cb8ff; }
+#cc-app .cc-head.cc-big .cc-suggest li { font-size: 30px; text-align: center; }
+#cc-app .cc-center { text-align: center; font-size: 17px; color: #5f7690; }
+
+/* The grid of meanings: ruled like a table, as many cells to a row as fit. */
+#cc-app .cc-grid {
+  flex: none;
+  display: grid;
+  --cc-cell: 15px;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--cc-cell) * 9.5), 1fr));
+  gap: 1px;
+  max-height: 52vh;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  padding: 1px;
+  scrollbar-width: thin;
+}
+#cc-app .cc-cell {
+  margin: 0;
+  padding: 0.3em 0.55em;
+  border: 0;
+  border-radius: 0;
+  outline: 1px solid #3b5273;
+  background: #132236;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: var(--cc-cell);
+  line-height: 1.3;
+  font-family: inherit;
+  text-align: left;
+  cursor: default;
+}
+#cc-app .cc-cell.cc-active { background: #24406a; }
+#cc-app .cc-t-pos { margin-right: 0.4em; font-size: 0.8em; font-weight: 700; font-style: italic; }
+#cc-app .cc-pos-verb { color: #6cb8ff; }
+#cc-app .cc-pos-noun { color: #ffb36c; }
+#cc-app .cc-pos-adjective { color: #6ce5b0; }
+#cc-app .cc-pos-adverb { color: #ff8cc8; }
+#cc-app .cc-pos-other { color: #c5a3ff; }
+
+/* Cambridge's own rules for headings and buttons are not to reach in here. */
+#cc-app .cc-word { font-weight: 800 !important; font-size: 46px !important; color: #ffffff !important; }
+
+/* A narrow window: the overview's meanings go under what they belong to. */
+@media (max-width: 760px) {
+  #cc-app { padding: 16px 18px 10px !important; }
+  #cc-app .cc-word { font-size: 48px !important; }
+  #cc-app .cc-hint { display: none; }
+}
+
+#cc-app .cc-body, #cc-app .cc-grid { scrollbar-color: #3b5273 transparent; }
+
+/* Under the grid: the meaning the pointer is on, then its examples side by side. */
+#cc-app .cc-def { margin: 0; padding: 0; background: transparent; }
+#cc-app .cc-meaning { margin-bottom: 8px; color: #e6edf5; font-size: 16px; line-height: 1.4; }
+#cc-app .cc-examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1px; padding: 1px; }
+#cc-app .cc-example { margin: 0; padding: 6px 10px; outline: 1px solid #3b5273; background: #132236; color: #d5e0ec; font-size: 14px; line-height: 1.4; }
+#cc-app .cc-example-zh { margin-top: 2px; color: #8fa5bd; font-size: 13px; }
+#cc-app .cc-phrase { font-size: 17px; }

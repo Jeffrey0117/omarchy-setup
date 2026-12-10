@@ -40,6 +40,12 @@ for module in "$repo"/hypr/*.lua; do
   grep -q "require(\"hypr.$name\")" "$hypr/hyprland.lua" || printf '\n-- From ~/Projects/omarchy-setup.\nrequire("hypr.%s")\n' "$name" >> "$hypr/hyprland.lua"
 done
 hyprctl reload >/dev/null 2>&1 || true
+
+# Chrome additions: the dictionary lookup and the extension it shows through.
+ln -sfn "$repo/chrome" "$config/chrome"
+mkdir -p "$HOME/.local/share/applications"
+ln -sfn "$repo/chrome/Dictionary.desktop" "$HOME/.local/share/applications/Dictionary.desktop"
+echo "for Super + Shift + D (dictionary) without ads: in chrome://extensions turn on Developer mode, Load unpacked, pick $config/chrome/cambridge-clean"
 command -v showmethekey-cli >/dev/null || echo "for Super + Shift + K (keycaps): sudo pacman -S showmethekey"
 for tool in jq wtype wl-copy fcitx5-remote; do
   command -v "$tool" >/dev/null || echo "for Super + Z (big type): missing $tool"

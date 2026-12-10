@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Dictionary
+Name[zh_TW]=劍橋辭典
+Comment=Look a word up in Cambridge Dictionary
+Exec=sh -c "exec \\"\\$HOME/.config/omarchy/chrome/dict.sh\\""
+Icon=accessories-dictionary
+Categories=Education;
+StartupNotify=false

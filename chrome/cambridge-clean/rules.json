@@ -1,0 +1,41 @@
+[
+  {
+    "id": 1,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "dictionary.cambridge.org"
+      ],
+      "requestDomains": [
+        "cambridge.org",
+        "cloudflare.com",
+        "ampproject.org"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "dictionary.cambridge.org"
+      ],
+      "domainType": "thirdParty",
+      "resourceTypes": [
+        "script",
+        "sub_frame",
+        "xmlhttprequest",
+        "image",
+        "ping",
+        "websocket",
+        "other"
+      ]
+    }
+  }
+]
