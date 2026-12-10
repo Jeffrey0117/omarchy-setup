@@ -52,13 +52,15 @@ function cells(line) {
 function toHtml(text, look) {
   var lines = String(text || "").replace(/\r/g, "").split("\n")
   var out = []
+  // Lines set apart by this much, where what shows them cannot itself.
+  var lead = look.leading ? " style=\"line-height:" + look.leading + "%;\"" : ""
   var paragraph = []
   // The lists open, innermost last: { tag, indent }.
   var lists = []
 
   function endParagraph() {
     if (!paragraph.length) return
-    out.push("<p>" + paragraph.map(function(line) { return inline(line, look) }).join("<br>") + "</p>")
+    out.push("<p" + lead + ">" + paragraph.map(function(line) { return inline(line, look) }).join("<br>") + "</p>")
     paragraph = []
   }
   function endLists(to) {
@@ -116,10 +118,10 @@ function toHtml(text, look) {
         out.push("</li></" + lists.pop().tag + ">")
       }
       if (lists.length && indent === lists[lists.length - 1].indent) {
-        out.push("</li><li>")
+        out.push("</li><li" + lead + ">")
       } else {
         lists.push({ tag: tag, indent: indent })
-        out.push("<" + tag + "><li>")
+        out.push("<" + tag + "><li" + lead + ">")
       }
       out.push(inline(item[3], look))
       continue

@@ -33,7 +33,7 @@ PanelWindow {
   mask: shownNow ? null : nowhere
   onShownNowChanged: {
     Qt.callLater(place)
-    if (!shownNow) return
+    if (!shownNow) { keep(); return }
     naming = false
     starting = false
     more = false
@@ -41,6 +41,8 @@ PanelWindow {
     withClosed = false
     arrange()
     field.text = ""
+    // The row chosen is known once the order just settled has been taken in.
+    Qt.callLater(function() { if (field.text === "") recall(session) })
     field.forceActiveFocus()
     view.settle()
   }
@@ -342,7 +344,8 @@ PanelWindow {
       code: blend(Commons.Color.accent, Commons.Color.foreground, 0),
       heading: blend(tint, tint, 0),
       faint: blend(Commons.Color.background, Commons.Color.foreground, 0.14),
-      mono: Style.font.family
+      mono: Style.font.family,
+      leading: 150
     })
   }
   readonly property string wordsColor: blend(Commons.Color.foreground, Commons.Color.background, 0.22)
@@ -360,13 +363,61 @@ PanelWindow {
   // read, the longest waiting first; the one left counts as read. Shift +
   // Tab: back to the one come from, and again to return, to go between two.
   property string cameFrom: ""
+
+  // What is marked in an answer with the mouse is copied as it is marked,
+  // as a terminal does it; marking in one piece lets go of the others.
+  property var marked: null
+  function selected(piece) {
+    if (piece.selectedText === "") return
+    var pieces = [leadWords, bodyWords, asksWords]
+    for (var i = 0; i < pieces.length; i++) if (pieces[i] !== piece) pieces[i].deselect()
+    marked = piece
+    copySoon.restart()
+  }
+  Timer {
+    id: copySoon
+    interval: 350
+    onTriggered: {
+      // Paragraphs come apart as U+2029 in what a rich text gives back.
+      var text = panel.marked ? panel.marked.selectedText.replace(/[\u2029\u2028]/g, "\n") : ""
+      if (text.trim() === "") return
+      Quickshell.execDetached(["wl-copy", "--", text])
+      copiedNote.restart()
+    }
+  }
+  property bool copied: false
+  Timer { id: copiedNote; interval: 1200; onRunningChanged: panel.copied = running }
+
+  // What was typed to a session and not sent is kept for it, and is in the
+  // line again when the session is come back to.
+  property var unsent: ({})
+  function keep() {
+    if (!session || session.draft || session.closed || naming || starting) return
+    var next = {}
+    for (var key in unsent) next[key] = unsent[key]
+    if (field.text.trim() === "") delete next[keyOf(session)]
+    else next[keyOf(session)] = field.text
+    unsent = next
+  }
+  function recall(one) { field.text = one && !one.draft && unsent[keyOf(one)] || "" }
+  function forget(one) {
+    if (!one || unsent[keyOf(one)] === undefined) return
+    var next = {}
+    for (var key in unsent) if (key !== keyOf(one)) next[key] = unsent[key]
+    unsent = next
+  }
+  // Which session is on show: going to another is felt, in the row marked
+  // sliding to it and its words coming up into place.
+  readonly property string chosenKey: session ? keyOf(session) : ""
+  onChosenKeyChanged: if (shownNow) arrived.restart()
   function goTo(index) {
     if (index < 0 || index === at) return
     if (session) cameFrom = keyOf(session)
+    keep()
     chosen = index
     sure = ""
     naming = false
-    field.text = ""
+    recall(shown[index])
   }
   function nextFinished() {
     if (starting) return
@@ -388,12 +439,13 @@ PanelWindow {
     var count = shown.length
     if (!count) return
     if (session) cameFrom = keyOf(session)
+    keep()
     var to = (at + step + count) % count
     if (starting) { starting = false; to = Math.min(to, count - 2) }
     chosen = Math.max(0, to)
     sure = ""
     naming = false
-    field.text = ""
+    recall(shown[chosen])
   }
   // Closes the chosen session: asked twice if it is at work.
   function closeChosen() {
@@ -442,6 +494,7 @@ PanelWindow {
       sentAt = Date.now()
       now = sentAt
       said(session, text)
+      forget(session)
       field.text = ""
       sentNow.restart()
     }
@@ -515,9 +568,20 @@ PanelWindow {
       boundsBehavior: Flickable.StopAtBounds
       model: panel.shown
       currentIndex: panel.at
-      highlightFollowsCurrentItem: true
-      highlightMoveDuration: 0
-      highlight: Item {}
+      // The row marked slides to the one gone to, a tray's name above it
+      // left clear.
+      highlightFollowsCurrentItem: false
+      onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+      onModelChanged: Qt.callLater(function() { list.positionViewAtIndex(list.currentIndex, ListView.Contain) })
+      highlight: Rectangle {
+        y: list.currentItem ? list.currentItem.y + list.currentItem.height - panel.rowHeight : 0
+        width: list.width
+        height: panel.rowHeight
+        visible: !!list.currentItem
+        color: Util.alpha(panel.tint, 0.22)
+        Behavior on y { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: 110 } }
+      }
 
       delegate: Rectangle {
         id: row
@@ -555,11 +619,11 @@ PanelWindow {
           y: row.leads ? panel.trayHeight : 0
           width: parent.width
           height: panel.rowHeight
-          color: row.here ? Util.alpha(row.tint, 0.22) : "transparent"
+          color: "transparent"
 
           MouseArea {
             anchors.fill: parent
-            onClicked: { if (panel.session && row.index !== panel.at) panel.cameFrom = panel.keyOf(panel.session); panel.chosen = row.index; panel.sure = ""; field.forceActiveFocus() }
+            onClicked: { panel.goTo(row.index); field.forceActiveFocus() }
             onDoubleClicked: panel.picked(row.modelData)
           }
 
@@ -655,8 +719,8 @@ PanelWindow {
         anchors.right: talkClose.visible ? talkClose.left : parent.right
         anchors.rightMargin: talkClose.visible ? Style.space(10) : 0
         anchors.baseline: talkTitle.baseline
-        text: panel.session ? panel.session.where : ""
-        color: Util.alpha(Commons.Color.foreground, 0.5)
+        text: panel.copied ? "已複製" : panel.session ? panel.session.where : ""
+        color: panel.copied ? panel.tint : Util.alpha(Commons.Color.foreground, 0.5)
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
       }
@@ -752,6 +816,12 @@ PanelWindow {
           id: words
           width: Math.min(view.width, panel.readingWidth)
           spacing: Style.space(16)
+          transform: Translate { id: wordsRise }
+          ParallelAnimation {
+            id: arrived
+            NumberAnimation { target: words; property: "opacity"; from: 0.25; to: 1; duration: 140; easing.type: Easing.OutQuad }
+            NumberAnimation { target: wordsRise; property: "y"; from: Style.space(6); to: 0; duration: 140; easing.type: Easing.OutCubic }
+          }
 
           // What was asked: to the right, as one's own side of a chat is, no
           // wider than its words, so whose turn each piece is shows at a glance.
@@ -780,25 +850,37 @@ PanelWindow {
 
           // Its opening paragraph, larger, as an article's lead is: read that
           // and the rest is known to be worth reading or not.
-          Text {
+          TextEdit {
+            id: leadWords
             visible: text !== ""
             width: parent.width
-            wrapMode: Text.Wrap
-            textFormat: Text.RichText
+            wrapMode: TextEdit.Wrap
+            textFormat: TextEdit.RichText
+            readOnly: true
+            selectByMouse: true
+            activeFocusOnPress: false
+            selectionColor: Util.alpha(panel.tint, 0.4)
+            selectedTextColor: Commons.Color.foreground
+            onSelectedTextChanged: panel.selected(this)
             text: panel.rich(panel.pieces.lead, panel.blend(Commons.Color.foreground, Commons.Color.foreground, 0))
             color: Commons.Color.foreground
-            linkColor: panel.tint
             font.family: panel.readingFamily
             font.pixelSize: panel.readingSize
-            lineHeight: 1.45
           }
 
           // What it answered, set out as written: headings, lists, tables.
-          Text {
+          TextEdit {
+            id: bodyWords
             visible: text !== ""
             width: parent.width
-            wrapMode: Text.Wrap
-            textFormat: panel.session && !panel.session.closed && panel.session.reply ? Text.RichText : Text.PlainText
+            wrapMode: TextEdit.Wrap
+            readOnly: true
+            selectByMouse: true
+            activeFocusOnPress: false
+            selectionColor: Util.alpha(panel.tint, 0.4)
+            selectedTextColor: Commons.Color.foreground
+            onSelectedTextChanged: panel.selected(this)
+            textFormat: panel.session && !panel.session.closed && panel.session.reply ? TextEdit.RichText : TextEdit.PlainText
             text: !panel.session ? ""
               : panel.session.closed ? "這個對話已經關閉。按 Enter 把它接回來。"
               : panel.session.reply ? panel.rich(panel.pieces.body, panel.wordsColor)
@@ -806,27 +888,30 @@ PanelWindow {
               : panel.askedBelow !== "" || panel.session.busy ? ""
               : "還沒有回覆可以顯示。"
             color: panel.session && !panel.session.closed && panel.session.reply ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.5)
-            linkColor: panel.tint
             font.family: panel.readingFamily
             font.pixelSize: panel.readingSize
-            lineHeight: 1.5
             onTextChanged: view.settle()
           }
 
           // A question it ends on is waiting for an answer: in the session's
           // colour, the one thing here that is.
-          Text {
+          TextEdit {
+            id: asksWords
             visible: text !== ""
             width: parent.width
-            wrapMode: Text.Wrap
-            textFormat: Text.RichText
+            wrapMode: TextEdit.Wrap
+            textFormat: TextEdit.RichText
+            readOnly: true
+            selectByMouse: true
+            activeFocusOnPress: false
+            selectionColor: Util.alpha(panel.tint, 0.4)
+            selectedTextColor: Commons.Color.foreground
+            onSelectedTextChanged: panel.selected(this)
             text: panel.rich(panel.pieces.asks, panel.blend(panel.tint, panel.tint, 0))
             color: panel.tint
-            linkColor: panel.tint
             font.family: panel.readingFamily
             font.pixelSize: panel.readingSize
             font.bold: true
-            lineHeight: 1.5
           }
 
           // What was just said from here, on its way.
@@ -957,7 +1042,7 @@ PanelWindow {
             } else if (event.key === Qt.Key_Escape) {
               if (panel.starting) panel.undraft()
               else if (panel.naming) { panel.naming = false; field.text = "" }
-              else if (field.text !== "") field.text = ""
+              else if (field.text !== "") { field.text = ""; panel.forget(panel.session) }
               else panel.dismissed()
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
               panel.enter()
