@@ -547,6 +547,24 @@ Item {
   // and hidden: making it takes near half a second, which was felt on every
   // opening.
   property bool sessionsMade: false
+
+  // The reading font, as the font panel (Super + Y) keeps it.
+  property string readingFamily: "Noto Sans CJK TC"
+  property int readingSize: 16
+  FileView {
+    id: readingFont
+    path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy-setup/reading-font.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      try {
+        var kept = JSON.parse(text())
+        if (kept.family) root.readingFamily = String(kept.family)
+        if (kept.size >= 11 && kept.size <= 30) root.readingSize = Math.round(kept.size)
+      } catch (error) {}
+    }
+  }
   Timer { interval: 4000; running: true; onTriggered: root.sessionsMade = true }
   onSessionsShownChanged: if (sessionsShown) sessionsMade = true
 
@@ -571,6 +589,12 @@ Item {
       onCloseAsked: function(session) { root.closeSession(session) }
       onSaid: function(session, text) { root.say(session, text) }
       onSeen: function(session) { root.looked(session) }
+      readingFamily: root.readingFamily
+      readingSize: root.readingSize
+      onPlaced: function(x, y, width, height, tint) {
+        if (width > 0) Quickshell.execDetached(["omarchy-shell", "scroll-arrows", "aim", String(x), String(y), String(width), String(height), String(tint).slice(0, 7)])
+        else Quickshell.execDetached(["omarchy-shell", "scroll-arrows", "release"])
+      }
       onDismissed: { root.sessionsShown = false; root.yielding = false }
     }
   }

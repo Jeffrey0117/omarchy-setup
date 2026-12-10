@@ -3,8 +3,10 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 
-// The font panel: the terminal's font and size, chosen by eye from a preview
-// and kept as the default. Opened with `omarchy-shell font-panel toggle`.
+// The font panel: the terminal's font and size, or the sessions list's
+// reading font, chosen by eye from a preview and kept. Opened with
+// `omarchy-shell font-panel toggle`; over the sessions list it starts on the
+// list's font.
 Item {
   id: root
 
@@ -30,8 +32,12 @@ Item {
     }
   }
 
-  function keep(family, size, thenTry) {
+  function keep(family, size, thenTry, reading) {
     root.shown = false
+    if (reading) {
+      Quickshell.execDetached([root.helper, "set-reading", family, String(size)])
+      return
+    }
     var command = "\"$0\" set \"$1\" \"$2\""
     if (thenTry) command += " && \"$0\" try"
     Quickshell.execDetached(["sh", "-c", command, root.helper, family, String(size)])
@@ -44,7 +50,7 @@ Item {
 
     FontPanel {
       current: root.current
-      onKept: function(family, size, thenTry) { root.keep(family, size, thenTry) }
+      onKept: function(family, size, thenTry, reading) { root.keep(family, size, thenTry, reading) }
       onDismissed: root.shown = false
     }
   }

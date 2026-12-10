@@ -24,6 +24,12 @@ Item {
   // The focused window's own colour: the one the window-titles plugin gave
   // its border, read back from Hyprland. The theme's accent until it is known.
   property string targetAddress: ""
+  // Somewhere else to stand, asked for by another plugin with a thing of its
+  // own to scroll that is no window (the sessions list): a place on the
+  // desktop and a colour. While set, it is used in place of the focused
+  // window's.
+  property var aimed: null
+  property color aimedTint: Color.accent
   property color tint: Color.accent
 
   // Hyprland events after which the focused window may be another one, or
@@ -116,6 +122,13 @@ Item {
     function show(): string { root.arrowsShown = true; return "shown" }
     function hide(): string { root.arrowsShown = false; return "hidden" }
     function refresh(): string { root.refresh(); return "ok" }
+    function aim(x: int, y: int, width: int, height: int, tint: string): string {
+      if (!(width > 0 && height > 0)) return "no"
+      root.aimedTint = /^#[0-9a-fA-F]{6}$/.test(tint) ? tint : Color.accent
+      root.aimed = { x: x, y: y, width: width, height: height }
+      return "aimed"
+    }
+    function release(): string { root.aimed = null; return "released" }
   }
 
   Variants {

@@ -34,9 +34,10 @@ PanelWindow {
   readonly property real fastSpeed: 12
   readonly property int dwellTime: 80
 
-  readonly property var target: service ? service.target : null
+  readonly property bool aimed: !!service && !!service.aimed
+  readonly property var target: service ? (service.aimed || service.target) : null
   // The focused window's colour, so the arrows read as part of that window.
-  readonly property color tint: service ? service.tint : Commons.Color.accent
+  readonly property color tint: !service ? Commons.Color.accent : aimed ? service.aimedTint : service.tint
   // Whether the focused window is on this screen and has room for the arrows.
   readonly property bool onThisScreen: {
     if (!target || !home) return false
@@ -64,7 +65,8 @@ PanelWindow {
   anchors { left: true; top: true }
   margins { left: window.arrowsLeft - (home ? home.x : 0); top: window.arrowsTop - (home ? home.y : 0) }
   exclusionMode: ExclusionMode.Ignore
-  WlrLayershell.layer: WlrLayer.Top
+  // What it is aimed at is itself above the windows.
+  WlrLayershell.layer: window.aimed ? WlrLayer.Overlay : WlrLayer.Top
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
   WlrLayershell.namespace: "scroll-arrows"
   mask: window.passthrough ? emptyRegion : fullRegion

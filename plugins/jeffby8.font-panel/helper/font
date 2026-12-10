@@ -5,10 +5,16 @@
 #   font get                  JSON: { family, size, fonts: [ ... ], zoomed }
 #   font set <family> <size>  Make it the default for terminals opened from now on
 #   font try                  Open a terminal, to look at it
+#   font set-reading <family> <size>  The sessions list's reading font, in pixels
+#
+# `get` also gives reading: { family, size }, readingFonts: the families that
+# have Traditional Chinese, and listShown: whether the sessions list is up.
 
 set -euo pipefail
 
 CONFIG="$HOME/.config/foot/foot.ini"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-setup"
+READING="$STATE_DIR/reading-font.json"
 
 case "${1:-get}" in
   get)
@@ -30,8 +36,14 @@ case "${1:-get}" in
         zoomed=$(awk -v width="$width" -v columns="$columns" 'BEGIN { points = (width - 28) / columns / 0.6 * 72 / 96; printf "%.1f", int(points * 2) / 2 }')
       fi
     fi
+    reading='{"family":"Noto Sans CJK TC","size":16}'
+    if [[ -s $READING ]] && jq -e '.family and .size' "$READING" >/dev/null 2>&1; then reading=$(jq -c '{ family, size }' "$READING"); fi
+    readingFonts=$(fc-list :lang=zh-tw family | sed 's/,.*//' | sort -u | grep -viE 'emoji|symbols' | jq -Rsc 'split("\n") | map(select(. != ""))')
+    listShown=$(timeout 1 omarchy-shell window-titles sessionsShown 2>/dev/null || true)
     jq -nc --arg family "${family:-monospace}" --arg size "${size:-9}" --argjson fonts "$fonts" --arg zoomed "$zoomed" \
-      '{ family: $family, size: ($size | tonumber), fonts: $fonts, zoomed: ($zoomed | tonumber) }'
+      --argjson reading "$reading" --argjson readingFonts "$readingFonts" --arg listShown "$listShown" \
+      '{ family: $family, size: ($size | tonumber), fonts: $fonts, zoomed: ($zoomed | tonumber),
+         reading: $reading, readingFonts: $readingFonts, listShown: ($listShown == "true") }'
     ;;
 
   set)
@@ -45,6 +57,15 @@ case "${1:-get}" in
     else
       sed --follow-symlinks -i "0,/^\[main\]/s//[main]\nfont=$family:size=$size/" "$CONFIG"
     fi
+    ;;
+
+  set-reading)
+    family=${2:-}
+    size=${3:-}
+    [[ -n $family && $size =~ ^[0-9]+(\.[0-9])?$ ]] || exit 1
+    mkdir -p "$STATE_DIR"
+    jq -nc --arg family "$family" --arg size "$size" '{ family: $family, size: ($size | tonumber) }' >"$READING.new"
+    mv "$READING.new" "$READING"
     ;;
 
   try)

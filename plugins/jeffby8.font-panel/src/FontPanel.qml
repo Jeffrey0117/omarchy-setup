@@ -4,7 +4,8 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 
-// A preview of the terminal in a font and size. Left and Right change the
+// A preview in a font and size: of the terminal, or with Tab of what the
+// sessions list shows a session saying. Left and Right change the
 // size, Up and Down the font, M takes the size the focused terminal was zoomed
 // to, Enter keeps it as the default, T keeps it and opens a terminal to look
 // at, Escape leaves it as it was.
@@ -14,26 +15,48 @@ PanelWindow {
   // { family, size, fonts }
   property var current: ({ family: "monospace", size: 9, fonts: [] })
 
-  signal kept(string family, real size, bool thenTry)
+  // For the sessions list's reading font rather than the terminal's. Tab
+  // goes from one to the other.
+  property bool reading: !!current.listShown
+  readonly property var base: reading && current.reading ? current.reading : current
+
+  signal kept(string family, real size, bool thenTry, bool reading)
   signal dismissed()
 
   readonly property var fonts: {
-    var list = (current.fonts || []).slice()
-    if (list.indexOf(current.family) < 0) list.unshift(current.family)
+    var list = ((reading ? current.readingFonts : current.fonts) || []).slice()
+    if (list.indexOf(base.family) < 0) list.unshift(base.family)
     return list
   }
-  property int fontIndex: Math.max(0, fonts.indexOf(current.family))
-  property real size: current.size
-  readonly property string family: fonts[fontIndex] || current.family
-  readonly property bool changed: family !== current.family || size !== current.size
+  property int fontIndex: Math.max(0, fonts.indexOf(base.family))
+  property real size: base.size
+  readonly property string family: fonts[fontIndex] || base.family
+  readonly property bool changed: family !== base.family || size !== base.size
 
-  readonly property real smallest: 6
-  readonly property real largest: 22
-  // The terminal's sizes are points at 96 to the inch.
-  readonly property int pixels: Math.round(size * 96 / 72)
+  onReadingChanged: {
+    fontIndex = Math.max(0, fonts.indexOf(base.family))
+    size = base.size
+  }
+
+  readonly property real smallest: reading ? 11 : 6
+  readonly property real largest: reading ? 30 : 22
+  // The terminal's sizes are points at 96 to the inch; the list's are pixels.
+  readonly property int pixels: reading ? Math.round(size) : Math.round(size * 96 / 72)
   // How many characters a line holds: half a screen, and a whole one.
   readonly property int padding: 28 + 4
   function columns(width) { return Math.max(0, Math.floor((width - padding) / Math.max(1, metrics.advanceWidth))) }
+
+  readonly property var readingSample: [
+    "› 這段要怎麼改比較好讀？",
+    "",
+    "改好了，重點有三個：",
+    "",
+    "1. 字放大，行距拉開，一行不要太寬。",
+    "2. 重要的字用粗體，例如這次的 Super + U。",
+    "3. English words, numbers 0123456789 and code like sum += x.price.",
+    "",
+    "調整到坐著看得舒服為止，Enter 存起來，面板馬上換。"
+  ]
 
   readonly property var sample: [
     "> 幫我看一下這段哪裡壞掉",
@@ -81,13 +104,15 @@ PanelWindow {
       focus: true
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
-        var step = (event.modifiers & Qt.ShiftModifier) ? 1 : 0.5
+        var step = panel.reading ? ((event.modifiers & Qt.ShiftModifier) ? 2 : 1) : ((event.modifiers & Qt.ShiftModifier) ? 1 : 0.5)
         if (event.key === Qt.Key_Escape) {
           panel.dismissed()
+        } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+          panel.reading = !panel.reading
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-          panel.kept(panel.family, panel.size, false)
-        } else if (event.key === Qt.Key_T) {
-          panel.kept(panel.family, panel.size, true)
+          panel.kept(panel.family, panel.size, false, panel.reading)
+        } else if (event.key === Qt.Key_T && !panel.reading) {
+          panel.kept(panel.family, panel.size, true, false)
         } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Plus || event.key === Qt.Key_Equal || event.key === Qt.Key_L) {
           panel.size = Math.min(panel.largest, panel.size + step)
         } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Minus || event.key === Qt.Key_H) {
@@ -96,11 +121,11 @@ PanelWindow {
           panel.fontIndex = (panel.fontIndex + 1) % panel.fonts.length
         } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
           panel.fontIndex = (panel.fontIndex + panel.fonts.length - 1) % panel.fonts.length
-        } else if (event.key === Qt.Key_M && panel.current.zoomed > 0) {
+        } else if (event.key === Qt.Key_M && !panel.reading && panel.current.zoomed > 0) {
           panel.size = Math.max(panel.smallest, Math.min(panel.largest, panel.current.zoomed))
         } else if (event.key === Qt.Key_0 || event.key === Qt.Key_Backspace) {
-          panel.size = panel.current.size
-          panel.fontIndex = Math.max(0, panel.fonts.indexOf(panel.current.family))
+          panel.size = panel.base.size
+          panel.fontIndex = Math.max(0, panel.fonts.indexOf(panel.base.family))
         }
         event.accepted = true
       }
@@ -112,7 +137,7 @@ PanelWindow {
       textFormat: Text.PlainText
       x: Style.space(24)
       y: Style.space(18)
-      text: panel.family + "  ·  " + panel.size
+      text: (panel.reading ? "對話面板　" : "終端機　") + panel.family + "  ·  " + panel.size
       color: Commons.Color.foreground
       font.family: Style.font.family
       font.pixelSize: Style.font.subtitle
@@ -124,7 +149,7 @@ PanelWindow {
       anchors.left: heading.right
       anchors.leftMargin: Style.space(14)
       anchors.baseline: heading.baseline
-      text: panel.changed ? "原本 " + panel.current.family + " · " + panel.current.size : "目前的設定"
+      text: panel.changed ? "原本 " + panel.base.family + " · " + panel.base.size : "目前的設定"
       color: Util.alpha(Commons.Color.foreground, 0.5)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
@@ -136,6 +161,7 @@ PanelWindow {
       anchors.right: parent.right
       anchors.rightMargin: Style.space(24)
       anchors.baseline: heading.baseline
+      visible: !panel.reading
       text: "一行約 " + panel.columns(Math.round(panel.width / 2) - 24) + " 字（半個螢幕） / " + panel.columns(panel.width - 24) + " 字（整個螢幕）"
       color: Util.alpha(Commons.Color.foreground, 0.6)
       font.family: Style.font.family
@@ -159,7 +185,7 @@ PanelWindow {
         y: 14
 
         Repeater {
-          model: panel.sample
+          model: panel.reading ? panel.readingSample : panel.sample
 
           delegate: Text {
             required property string modelData
@@ -169,6 +195,7 @@ PanelWindow {
             color: Commons.Color.foreground
             font.family: panel.family
             font.pixelSize: panel.pixels
+            lineHeight: panel.reading ? 1.5 : 1
           }
         }
       }
@@ -180,7 +207,9 @@ PanelWindow {
       x: Style.space(24)
       anchors.bottom: parent.bottom
       anchors.bottomMargin: Style.space(14)
-      text: "← → 大小　↑ ↓ 字型　" + (panel.current.zoomed > 0 && panel.current.zoomed !== panel.current.size ? "M 照你剛剛放大的（約 " + panel.current.zoomed + "）　" : "") + "Enter 存成預設　T 存並開一個看　0 還原　Esc 離開"
+      text: panel.reading
+        ? "← → 大小　↑ ↓ 字型　Enter 存起來，面板馬上換　0 還原　Tab 改終端機的　Esc 離開"
+        : "← → 大小　↑ ↓ 字型　" + (panel.current.zoomed > 0 && panel.current.zoomed !== panel.current.size ? "M 照你剛剛放大的（約 " + panel.current.zoomed + "）　" : "") + "Enter 存成預設　T 存並開一個看　0 還原　Tab 改對話面板的　Esc 離開"
       color: Util.alpha(Commons.Color.foreground, 0.5)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption

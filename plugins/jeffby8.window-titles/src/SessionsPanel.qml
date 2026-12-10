@@ -30,6 +30,7 @@ PanelWindow {
   Region { id: nowhere }
   mask: shownNow ? null : nowhere
   onShownNowChanged: {
+    Qt.callLater(place)
     if (!shownNow) return
     chosen = start
     naming = false
@@ -51,6 +52,17 @@ PanelWindow {
   signal closeAsked(var session)
   // The chosen session's answer has been on show long enough to be read.
   signal seen(var session)
+  // Where on the desktop what the session says is shown, and in what colour:
+  // for the scroll arrows to stand there. A width of 0 lets them go.
+  signal placed(int x, int y, int width, int height, color tint)
+  function place() {
+    if (!shownNow) { placed(0, 0, 0, 0, tint); return }
+    var corner = view.mapToItem(null, 0, 0)
+    var left = panel.screen ? panel.screen.x : 0
+    var top = panel.screen ? panel.screen.y : 0
+    placed(Math.round(left + corner.x), Math.round(top + corner.y), Math.round(view.width), Math.round(view.height), tint)
+  }
+  onTintChanged: if (shownNow) Qt.callLater(place)
 
   // The closed ones are left out until asked for, unless nothing is open.
   property bool withClosed: false
@@ -100,8 +112,9 @@ PanelWindow {
   // at a size to read from where one sits, lines apart, and no wider than is
   // comfortable to follow back to the start of the next. Code keeps its
   // fixed-width face, so it lines up.
-  readonly property string readingFamily: "Noto Sans CJK TC"
-  readonly property int readingSize: Math.round(Style.font.body * 1.3)
+  // Both are chosen in the font panel (Super + Y).
+  property string readingFamily: "Noto Sans CJK TC"
+  property int readingSize: 16
   readonly property int readingWidth: readingSize * 46
 
   // The lamps: at work, and answered.
