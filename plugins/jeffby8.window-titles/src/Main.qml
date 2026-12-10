@@ -501,6 +501,15 @@ Item {
 
   // Closes an open session's window. The session is saved as it goes, and
   // turns up among the closed ones.
+  // Its answer has been read in the list: no longer one to go and look at.
+  function looked(session) {
+    if (!session.address || !root.finished[session.address]) return
+    var next = Object.assign({}, root.finished)
+    delete next[session.address]
+    root.finished = next
+    root.sessionList = root.readSessions()
+  }
+
   function closeSession(session) {
     // One kept in tmux would go on without its window: closing it from here
     // means ending it, and its window goes with it.
@@ -553,6 +562,7 @@ Item {
       onRenamed: function(session, name) { root.rename(session, name) }
       onCloseAsked: function(session) { root.closeSession(session) }
       onSaid: function(session, text) { root.say(session, text) }
+      onSeen: function(session) { root.looked(session) }
       onDismissed: { root.sessionsShown = false; root.yielding = false }
     }
   }

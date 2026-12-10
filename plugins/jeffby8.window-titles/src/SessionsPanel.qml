@@ -30,6 +30,8 @@ PanelWindow {
   signal renamed(var session, string name)
   signal said(var session, string text)
   signal closeAsked(var session)
+  // The chosen session's answer has been on show long enough to be read.
+  signal seen(var session)
 
   // The closed ones are left out until asked for, unless nothing is open.
   property bool withClosed: false
@@ -377,10 +379,10 @@ PanelWindow {
           }
 
           Text {
-            visible: !!panel.session && !panel.session.closed
+            visible: text !== ""
             textFormat: Text.PlainText
-            text: !panel.session ? "" : panel.lost ? "好像沒送到：它沒有收到這句，再送一次看看" : panel.waiting !== "" ? "送出中…" : panel.session.busy ? "● 在跑，做完會通知你" : panel.session.done ? "● 完成，上面是它的回覆" : "閒著，可以交代事情"
-            color: !panel.session || panel.lost || panel.waiting !== "" ? panel.tint : panel.session.busy ? panel.lampWorking : panel.session.done ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.5)
+            text: !panel.session || panel.session.closed ? "" : panel.lost ? "好像沒送到，再送一次看看" : panel.waiting !== "" ? "送出中…" : panel.session.busy ? "● 在跑…" : ""
+            color: panel.lost || panel.waiting !== "" ? panel.tint : panel.lampWorking
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
             font.bold: true
@@ -498,6 +500,7 @@ PanelWindow {
     }
   }
 
+  Timer { interval: 1500; running: !!panel.session && !!panel.session.done && !panel.session.busy; onTriggered: panel.seen(panel.session) }
   Timer { interval: 1000; running: panel.waiting !== ""; repeat: true; onTriggered: panel.now = Date.now() }
 
   Component.onCompleted: field.forceActiveFocus()
