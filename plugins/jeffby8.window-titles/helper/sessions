@@ -157,12 +157,22 @@ case "${1:-list}" in
     kept=$(CT_DETACHED=1 "$ct" "$text" | tail -n 1)
     [[ $kept =~ $SAFE ]] || exit 1
     # Claude Code asks whether the folder is trusted before it starts, and in
-    # the home folder asks every time. That is for the person to answer, and
-    # with no window nobody can: so a window is opened on the session.
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    # the home folder asks every time. With no window nobody can answer, so
+    # for the home folder, which is where this starts them, it is answered
+    # yes here (the user's say, 2026-12-10): the second of the two choices.
+    # Should that not take, a window is opened on the session to answer in.
+    answered=0
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
       sleep 0.5
       tm has-session -t "=$kept" || exit 0
       if tm capture-pane -p -t "=$kept:" | grep -q 'trust this folder'; then
+        if (( answered < 2 )) && tm capture-pane -p -t "=$kept:" | grep -q '❯ No, exit'; then
+          answered=$((answered + 1))
+          tm send-keys -t "=$kept:" Down
+          sleep 0.2
+          tm capture-pane -p -t "=$kept:" | grep -q '❯ Yes, I trust this folder' && tm send-keys -t "=$kept:" Enter
+          continue
+        fi
         exec setsid -f omarchy-launch-terminal --dir="$HOME" -- tmux -L claude attach -t "=$kept"
       fi
       # Its own line to type in is up: it has started.
