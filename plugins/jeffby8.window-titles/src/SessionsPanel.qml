@@ -230,6 +230,14 @@ PanelWindow {
         if (sessions[n].closed || keysBefore[keyOf(sessions[n])]) continue
         var come = keyOf(sessions[n])
         var onDraft = !!session && !!session.draft
+        // What it was asked goes on showing as said and not yet answered:
+        // the session's own record has neither that nor an answer yet.
+        var carried = {}
+        for (var held in sent) carried[held] = sent[held]
+        carried[come] = { text: draftText, reply: String(sessions[n].reply || ""), last: String(sessions[n].last || ""), ran: false }
+        sent = carried
+        sentAt = Date.now()
+        now = sentAt
         keysBefore = null
         launching = false
         launchTimeout.stop()
@@ -755,6 +763,7 @@ PanelWindow {
               : panel.session.closed ? "這個對話已經關閉。按 Enter 把它接回來。"
               : panel.session.reply ? panel.rich(panel.pieces.body, panel.wordsColor)
               : panel.session.draft ? (panel.launching ? "" : "新對話。在下面打第一句話，按 Enter 就在背景開始。")
+              : panel.askedBelow !== "" || panel.session.busy ? ""
               : "還沒有回覆可以顯示。"
             color: panel.session && !panel.session.closed && panel.session.reply ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.5)
             linkColor: panel.tint
