@@ -938,7 +938,10 @@ PanelWindow {
             selectionColor: Util.alpha(panel.tint, 0.4)
             selectedTextColor: Commons.Color.foreground
             onSelectedTextChanged: panel.selected(this)
-            textFormat: panel.session && !panel.session.closed && panel.session.reply ? TextEdit.RichText : TextEdit.PlainText
+            // Always rich text: a TextEdit going from rich to plain after its
+            // words changed shows them as the HTML Qt made of them. The
+            // lines below that are not an answer have no markup in them.
+            textFormat: TextEdit.RichText
             text: !panel.session ? ""
               : panel.session.closed ? "這個對話已經關閉。按 Enter 把它接回來。"
               : panel.session.reply ? panel.bodyHtml
