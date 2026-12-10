@@ -221,17 +221,22 @@ PanelWindow {
   onSessionsChanged: {
     // Brought up before the sessions were read: settle the order now.
     if (shownNow && order.length === 0 && sessions.length) arrange()
-    else if (shownNow) resettle()
+    // What is worked out from the sessions (the rows listed and shown) may
+    // not have caught up with them yet as this runs: so the sessions
+    // themselves are looked through, and the rows only once they have.
+    else if (shownNow) Qt.callLater(resettle)
     if (keysBefore) {
-      for (var n = 0; n < listed.length; n++) {
-        if (listed[n].closed || keysBefore[keyOf(listed[n])]) continue
-        var come = keyOf(listed[n])
+      for (var n = 0; n < sessions.length; n++) {
+        if (sessions[n].closed || keysBefore[keyOf(sessions[n])]) continue
+        var come = keyOf(sessions[n])
         var onDraft = !!session && !!session.draft
         keysBefore = null
         launching = false
         launchTimeout.stop()
         // Chosen in the row's place, unless another was gone to meanwhile.
-        if (onDraft) for (var m = 0; m < shown.length; m++) if (keyOf(shown[m]) === come) { chosen = m; break }
+        if (onDraft) Qt.callLater(function() {
+          for (var m = 0; m < shown.length; m++) if (keyOf(shown[m]) === come) { chosen = m; break }
+        })
         break
       }
     }
