@@ -67,12 +67,16 @@ PanelWindow {
   signal placed(int x, int y, int width, int height, color tint)
   function place() {
     if (!shownNow) { placed(0, 0, 0, 0, tint); return }
+    // Both corners as drawn: the panel is scaled (zoom), so the view's own
+    // width and height are not what it takes up on the desktop.
     var corner = view.mapToItem(null, 0, 0)
+    var far = view.mapToItem(null, view.width, view.height)
     var left = panel.screen ? panel.screen.x : 0
     var top = panel.screen ? panel.screen.y : 0
-    placed(Math.round(left + corner.x), Math.round(top + corner.y), Math.round(view.width), Math.round(view.height), tint)
+    placed(Math.round(left + corner.x), Math.round(top + corner.y), Math.round(far.x - corner.x), Math.round(far.y - corner.y), tint)
   }
   onTintChanged: if (shownNow) Qt.callLater(place)
+  onZoomChanged: if (shownNow) Qt.callLater(place)
 
   // The closed ones are left out until asked for, unless nothing is open.
   property bool withClosed: false
@@ -121,8 +125,14 @@ PanelWindow {
   // or finishing its work, since a heading that says "at work" over one that
   // has finished is simply wrong. Only those rows change tray; the rest keep
   // theirs and their order, and the row chosen stays the one chosen.
+  // Not while the list is being gone through: a row moving as Down is
+  // pressed puts the next press somewhere unexpected. It waits for the keys
+  // to stop.
+  property real keyAt: 0
+  Timer { id: resettleLater; interval: 2600; onTriggered: panel.resettle() }
   function resettle() {
     if (!order.length) return
+    if (Date.now() - keyAt < 2500) { resettleLater.restart(); return }
     var moved = false
     var tray = {}
     for (var i = 0; i < shown.length; i++) {
@@ -520,6 +530,81 @@ PanelWindow {
     }
   }
 
+  // How solid the panel is: 0.3 lets the windows behind show through, 1 hides
+  // them. "panelOpacity" in ~/.config/omarchy/window-titles.json, read live;
+  // Ctrl + = and Ctrl + - here change it a step and write it there.
+  property var settings: ({})
+  readonly property real backOpacity: {
+    var v = settings.panelOpacity
+    return typeof v === "number" && isFinite(v) ? Math.max(0.3, Math.min(1, v)) : 0.88
+  }
+  FileView {
+    id: settingsFile
+    path: Quickshell.env("HOME") + "/.config/omarchy/window-titles.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      try {
+        var parsed = JSON.parse(text())
+        if (parsed && typeof parsed === "object") panel.settings = parsed
+      } catch (e) {}
+    }
+  }
+  // How large the whole panel is drawn, words and all: 1 is the shell's own
+  // size. "panelZoom" in the same file; Ctrl + = and Ctrl + - here.
+  readonly property real zoom: {
+    var v = settings.panelZoom
+    return typeof v === "number" && isFinite(v) ? Math.max(0.8, Math.min(2.2, v)) : 1
+  }
+  function set(name, value) {
+    var next = {}
+    for (var key in settings) next[key] = settings[key]
+    next[name] = Math.round(value * 100) / 100
+    settings = next
+    settingsFile.setText(JSON.stringify(next, null, 2) + "\n")
+  }
+  function solid(step) { set("panelOpacity", Math.max(0.3, Math.min(1, backOpacity + step))) }
+  function larger(step) { set("panelZoom", Math.max(0.8, Math.min(2.2, zoom + step))) }
+
+  // The pointer moved onto a row goes to it. Only when the pointer itself
+  // moves: a row sliding under a pointer left lying there is not that.
+  property var hoverAt: null
+  function hoverTo(index, x, y) {
+    var moved = hoverAt !== null && (hoverAt.x !== x || hoverAt.y !== y)
+    hoverAt = { x: x, y: y }
+    if (moved && !starting && !naming) goTo(index)
+  }
+
+  // Which input method the keys type in, and whether Caps Lock is on: said
+  // at the foot of the list, since the line itself cannot show either.
+  readonly property var imState: Commons.InputMethodState.state || {}
+  readonly property string imCurrent: String(imState.current || "")
+  readonly property bool imLatin: imCurrent === "" || imCurrent.indexOf("keyboard-") === 0
+  property bool capsOn: false
+  Process {
+    id: capsAsk
+    command: ["sh", "-c", "hyprctl -j devices | jq -r '[.keyboards[] | select(.capsLock)] | length'"]
+    stdout: StdioCollector { onStreamFinished: panel.capsOn = parseInt(String(text).trim(), 10) > 0 }
+  }
+  // Asked when the list comes up and after the key itself, not all the time.
+  Timer { id: capsSoon; interval: 120; onTriggered: if (!capsAsk.running) capsAsk.running = true }
+  Connections { target: panel; function onShownNowChanged() { panel.hoverAt = null; if (panel.shownNow) capsSoon.restart() } }
+
+  // Big Type (Super + Z) over the list types into the line here: what it
+  // shows as where the text is going, and the text arriving.
+  function zone() {
+    function two(v) { return ("0" + Math.round(v * 255).toString(16)).slice(-2) }
+    var name = session && session.title ? String(session.title) : ""
+    return { into: "sessions", title: "對話清單" + (name !== "" ? "：" + name : ""), tint: "#" + two(tint.r) + two(tint.g) + two(tint.b) }
+  }
+  function take(text, send) {
+    field.forceActiveFocus()
+    field.insert(field.cursorPosition, String(text).replace(/\s*\n\s*/g, " "))
+    typed()
+    if (send) enter()
+  }
+
   function enter() {
     var text = field.text.trim()
     if (!session) { dismissed(); return }
@@ -585,9 +670,10 @@ PanelWindow {
     anchors.centerIn: parent
     // No wider than the list and a column that reads well: a line as long
     // as a phone's, not the screen's.
-    width: Math.min(parent.width - Style.space(40), panel.listWidth + panel.readingWidth + Style.space(64))
-    height: Math.min(parent.height - Style.space(56), Style.space(700))
-    color: Util.alpha(Commons.Color.background, 0.88)
+    scale: panel.zoom
+    width: Math.min((parent.width - Style.space(40)) / panel.zoom, panel.listWidth + panel.readingWidth + Style.space(64))
+    height: Math.min((parent.height - Style.space(56)) / panel.zoom, Style.space(700))
+    color: Util.alpha(Commons.Color.background, panel.backOpacity)
     border.width: Math.max(1, Style.space(2))
     border.color: Commons.Color.foreground
 
@@ -624,7 +710,7 @@ PanelWindow {
       x: Style.space(12)
       y: heading.y + heading.height + Style.space(10)
       width: panel.listWidth
-      height: hint.y - y - Style.space(10)
+      height: imLine.y - y - Style.space(8)
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       model: panel.shown
@@ -687,6 +773,11 @@ PanelWindow {
 
           MouseArea {
             anchors.fill: parent
+            hoverEnabled: true
+            onPositionChanged: function(mouse) {
+              var at = mapToItem(null, mouse.x, mouse.y)
+              panel.hoverTo(row.index, Math.round(at.x), Math.round(at.y))
+            }
             onClicked: { panel.goTo(row.index); field.forceActiveFocus() }
             onDoubleClicked: panel.picked(row.modelData)
           }
@@ -751,12 +842,64 @@ PanelWindow {
 
     // The chosen session: its name, then what was asked and answered, its end
     // in view.
+    Row {
+      id: imLine
+      x: list.x + Style.space(8)
+      y: hint.y - height - Style.space(12)
+      spacing: Style.space(10)
+      Rectangle {
+        anchors.verticalCenter: parent.verticalCenter
+        width: imWord.implicitWidth + Style.space(28)
+        height: imWord.implicitHeight + Style.space(12)
+        radius: Style.space(4)
+        color: panel.imLatin ? "transparent" : Commons.Color.accent
+        border.width: Math.max(1, Style.space(2))
+        border.color: panel.imLatin ? Commons.Color.foreground : Commons.Color.accent
+        Text {
+          id: imWord
+          textFormat: Text.PlainText
+          anchors.centerIn: parent
+          text: panel.imLatin ? "英文" : "中文"
+          color: panel.imLatin ? Commons.Color.foreground : Commons.Color.background
+          font.family: Style.font.family
+          font.pixelSize: Math.round(Style.font.body * 1.35)
+          font.bold: true
+        }
+      }
+      Text {
+        textFormat: Text.PlainText
+        anchors.verticalCenter: parent.verticalCenter
+        text: panel.imLatin ? "左 Shift 切中文" : "左 Shift 切英文"
+        color: Util.alpha(Commons.Color.foreground, 0.5)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+      }
+      Rectangle {
+        visible: panel.capsOn
+        anchors.verticalCenter: parent.verticalCenter
+        width: capsWord.implicitWidth + Style.space(14)
+        height: capsWord.implicitHeight + Style.space(6)
+        radius: Style.space(4)
+        color: "#ffb36c"
+        Text {
+          id: capsWord
+          textFormat: Text.PlainText
+          anchors.centerIn: parent
+          text: "大寫鎖定開著"
+          color: "#0f1720"
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          font.bold: true
+        }
+      }
+    }
+
     Item {
       id: talk
       x: list.x + list.width + Style.space(16)
       y: list.y
       width: parent.width - x - Style.space(16)
-      height: list.height
+      height: hint.y - y - Style.space(10)
 
       Text {
         id: talkTitle
@@ -1087,9 +1230,19 @@ PanelWindow {
           font.family: panel.readingFamily
           font.pixelSize: panel.readingSize
           onTextEdited: panel.typed()
+          // Composing with an input method edits nothing until a word is
+          // taken, and its keys never reach Keys.onPressed: without this the
+          // sessions are read again every few seconds all through it, which
+          // is felt in the typing.
+          onPreeditTextChanged: { panel.typed(); panel.keyAt = Date.now() }
 
           Keys.priority: Keys.BeforeItem
           Keys.onPressed: function(event) {
+            // Any key, not only typing, puts off the next reading of the
+            // sessions: it is felt in going down the list as much.
+            panel.typed()
+            panel.keyAt = Date.now()
+            if (event.key === Qt.Key_CapsLock) capsSoon.restart()
             var control = (event.modifiers & Qt.ControlModifier) !== 0
             var handled = true
             if (panel.more) {
@@ -1134,6 +1287,14 @@ PanelWindow {
               view.contentY = 0
             } else if (control && event.key === Qt.Key_V && panel.helper !== "") {
               if (!clip.running) clip.running = true
+            } else if (control && (event.key === Qt.Key_Equal || event.key === Qt.Key_Plus)) {
+              panel.larger(0.1)
+            } else if (control && event.key === Qt.Key_Minus) {
+              panel.larger(-0.1)
+            } else if (control && event.key === Qt.Key_BracketRight) {
+              panel.solid(0.04)
+            } else if (control && event.key === Qt.Key_BracketLeft) {
+              panel.solid(-0.04)
             } else if (control && event.key === Qt.Key_N) {
               panel.draft()
             } else if (control && event.key === Qt.Key_W) {
@@ -1155,7 +1316,7 @@ PanelWindow {
       x: Style.space(20)
       y: parent.height - height - Style.space(12)
       text: panel.more
-        ? "R 改名　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　其他鍵返回"
+        ? "R 改名　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回"
         : "↑↓ 看下一封　　Tab 下個做完的　　Shift+Tab 回剛剛那個　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
       color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family

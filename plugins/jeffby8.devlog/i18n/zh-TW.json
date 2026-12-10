@@ -1,0 +1,15 @@
+{
+  "tooltip": "今天：你在場 %1，AI 工作 %2。點一下看更多。",
+  "missing": "找不到開發日誌程式（~/.claude/scripts/devlog.js）",
+  "hours": "%1h%2",
+  "minutes": "%1m",
+  "card.title": "今天",
+  "card.present": "你在場",
+  "card.ai": "AI 工作",
+  "card.turns": "輪",
+  "card.commits": "commit",
+  "card.projects": "時間去向",
+  "card.none": "今天還沒有紀錄。",
+  "card.week": "最近七天",
+  "card.open": "打開完整紀錄"
+}

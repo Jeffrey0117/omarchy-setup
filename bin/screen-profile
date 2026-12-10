@@ -1,0 +1,86 @@
+#!/bin/bash
+
+# Keeps what was tuned for a set of screens with that set of screens. When a
+# monitor is plugged in or taken away (hypr/screens.lua calls this), the values
+# in use are put by under the set just left, and the ones last used with the
+# set now connected are put back. A set never seen before starts from values
+# that suit its tallest screen. Nothing here goes into the repo.
+#
+#   screen-profile          act on a change of screens
+#   screen-profile status   say which set is connected and which are kept
+#
+# What follows the screens:
+#   ~/.config/omarchy/window-titles.json   the sessions list: size, how solid
+#   ~/.config/omarchy/bigtype.json         Big Type: letter size and the rest
+#   ~/.config/hypr/dict-local.lua          the dictionary window's size
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-setup/screens"
+files=("omarchy/window-titles.json" "omarchy/bigtype.json" "hypr/dict-local.lua")
+mkdir -p "$state"
+
+monitors() { [[ -n ${SCREEN_PROFILE_MONITORS:-} ]] && printf '%s' "$SCREEN_PROFILE_MONITORS" || hyprctl -j monitors 2>/dev/null; }
+key_now() { monitors | jq -r '[.[] | "\(.width)x\(.height)"] | sort | join("+")' 2>/dev/null; }
+
+if [[ ${1:-} == status ]]; then
+  echo "connected: $(key_now)"
+  echo "in use as: $(cat "$state/current" 2>/dev/null || echo "(not recorded yet)")"
+  echo "kept:"; find "$state" -mindepth 1 -maxdepth 1 -type d -printf '  %f\n' | sort
+  exit 0
+fi
+
+# One at a time, and after the screens have settled: a dock brings several at once.
+exec 9>"$state/.lock"
+flock -n 9 || exit 0
+[[ -n ${SCREEN_PROFILE_MONITORS:-} ]] || sleep 1.5
+
+key="$(key_now)"
+[[ -n $key ]] || exit 0
+last="$(cat "$state/current" 2>/dev/null)"
+[[ $key != "$last" ]] || exit 0
+
+keep() {  # the values in use, under the set just left
+  local dir="$state/$1" file
+  rm -rf "$dir"; mkdir -p "$dir"
+  for file in "${files[@]}"; do
+    [[ -e $config/$file ]] && { mkdir -p "$dir/$(dirname "$file")"; cp "$config/$file" "$dir/$file"; }
+  done
+}
+
+# The first time, there is nothing to change: what is in use is this set's.
+if [[ -z $last ]]; then
+  keep "$key"
+  printf '%s\n' "$key" > "$state/current"
+  exit 0
+fi
+
+keep "$last"
+dict_before="$(cat "$config/hypr/dict-local.lua" 2>/dev/null)"
+
+if [[ -d $state/$key ]]; then
+  how="用回上次在這組螢幕的設定"
+  for file in "${files[@]}"; do
+    if [[ -e $state/$key/$file ]]; then cp "$state/$key/$file" "$config/$file"; else rm -f "$config/$file"; fi
+  done
+else
+  how="第一次遇到這組螢幕，照最高的那面設了大小"
+  tall="$(monitors | jq -r '[.[].height] | max')"
+  set_json() {  # file, jq filter
+    local file="$config/$1" now='{}'
+    [[ -r $file ]] && now="$(cat "$file")"
+    jq "$2" <<<"$now" > "$file.new" 2>/dev/null && mv "$file.new" "$file" || rm -f "$file.new"
+  }
+  set_json omarchy/window-titles.json ".panelZoom = $( (( tall >= 1000 )) && echo 1.3 || echo 1 )"
+  [[ -r $config/omarchy/bigtype.json ]] && set_json omarchy/bigtype.json ".fontSize = $( (( tall > 1200 )) && echo 72 || echo 52 )"
+  if (( tall > 800 )); then
+    high=$(( tall - 70 )); (( high > 1100 )) && high=1100
+    printf 'return { size = { 1000, %d } }\n' "$high" > "$config/hypr/dict-local.lua"
+  else
+    rm -f "$config/hypr/dict-local.lua"
+  fi
+fi
+
+printf '%s\n' "$key" > "$state/current"
+# The dictionary's size is read when Hyprland reads its config.
+[[ "$(cat "$config/hypr/dict-local.lua" 2>/dev/null)" == "$dict_before" ]] || hyprctl reload >/dev/null 2>&1
+[[ -n ${SCREEN_PROFILE_MONITORS:-} ]] || omarchy-notification-send "螢幕換了：${key//+/ ＋ }" "$how" >/dev/null 2>&1 || true

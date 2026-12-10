@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "jeffby8.devlog",
+  "name": "Dev Log",
+  "version": "1.0.0",
+  "author": "jeffby8",
+  "description": "How long was worked with Claude Code today, on the bar; a click opens the day-by-day record",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": { "displayName": "Dev Log", "description": "Today's time at work with Claude Code", "category": "Tools", "allowMultiple": false, "defaultSection": "right" }
+}

@@ -261,7 +261,18 @@ Item {
     }
     root.working = stillWorking
     if (changed) root.finished = nextFinished
+    // Several at work at once, and now the last of them has stopped: said
+    // once, whichever window is looked at, so the round can be gone over.
+    var atWork = Object.keys(stillWorking).length
+    if (atWork > 0) root.mostAtWork = Math.max(root.mostAtWork, atWork)
+    else {
+      if (root.mostAtWork >= 2 && !root.sessionsShown)
+        Quickshell.execDetached(["omarchy-notification-send", "-g", "\u2713", "\u5168\u90e8\u8dd1\u5b8c\u4e86",
+          "\u525b\u624d\u540c\u6642\u5728\u8dd1\u7684 " + root.mostAtWork + " \u500b\u5c0d\u8a71\u90fd\u505c\u4e86\u3002Super + U \u770b\u7d50\u679c\u3002"])
+      root.mostAtWork = 0
+    }
   }
+  property int mostAtWork: 0
 
   function tell(address, title, workspace) {
     if (!/^(0x)?[0-9a-fA-F]+$/.test(address)) return
@@ -527,6 +538,8 @@ Item {
   // helper needs the session's window to hold it for a moment.
   property var toSay: null
   property bool yielding: false
+  property real yieldedAt: 0
+  onYieldingChanged: if (!yielding) yieldedAt = Date.now()
   function say(session, text) {
     if (session.closed || !text) return
     // One at rest is started again with it.
@@ -722,6 +735,7 @@ Item {
   onSessionsShownChanged: if (sessionsShown) sessionsMade = true
 
   LazyLoader {
+    id: sessionsLoader
     active: root.sessionsMade
 
     SessionsPanel {
@@ -764,6 +778,13 @@ Item {
     target: Hyprland
     function onRawEvent(event) {
       var name = event ? String(event.name) : ""
+      // Going to another workspace (Super + 1, 2 …) with the list up puts it
+      // away: it was over the workspace left. Not when the list itself went
+      // there and back, to say something to a session in a window there.
+      if ((name === "workspace" || name === "workspacev2") && root.sessionsShown
+          && !root.yielding && Date.now() - root.yieldedAt > 800) {
+        root.sessionsShown = false
+      }
       if (root.placeEvents.indexOf(name) < 0) return
       askSoon.restart()
       askSettled.restart()
@@ -821,6 +842,18 @@ Item {
     function closingCancel(): string { root.closing = null; return "ok" }
     // Whether the list is on show: its window is always up, so nothing else tells.
     function sessionsShown(): string { return root.sessionsShown ? "true" : "false" }
+    // For Big Type (Super + Z) over the list: what it would type into, as
+    // JSON, or {} with the list put away; and the text it then hands over,
+    // into the line, sent as well when send is "1".
+    function zone(): string {
+      if (!root.sessionsShown || !sessionsLoader.item) return "{}"
+      return JSON.stringify(sessionsLoader.item.zone())
+    }
+    function put(text: string, send: string): string {
+      if (!root.sessionsShown || !sessionsLoader.item) return "hidden"
+      sessionsLoader.item.take(text, send === "1")
+      return "ok"
+    }
     function known(): string { return JSON.stringify(root.known) }
     function sessionsState(): string { return JSON.stringify(root.readSessions()) }
     function recordsState(): string { return JSON.stringify(root.recordStates) }

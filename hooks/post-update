@@ -1,0 +1,17 @@
+#!/bin/bash
+# omarchy-setup, after `omarchy update`: are my plugins and Hyprland modules
+# still whole? Says so only when something is not.
+plugins="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"
+wrong=()
+for dir in "$plugins"/jeffby8.*; do
+  [[ -e $dir ]] || { wrong+=("$(basename "$dir")：連結斷了"); continue; }
+  omarchy plugin validate "$dir" >/dev/null 2>&1 || wrong+=("$(basename "$dir")：檢查沒過")
+done
+while read -r id state _; do
+  [[ $id == jeffby8.* && $state != enabled ]] && wrong+=("$id：沒有啟用")
+done < <(omarchy plugin list 2>/dev/null)
+errors="$(hyprctl configerrors 2>/dev/null | grep -v '^$' | head -3)"
+[[ -z $errors ]] || wrong+=("Hyprland 設定有錯：${errors:0:160}")
+(( ${#wrong[@]} )) || exit 0
+omarchy-notification-send "更新後有東西要看一下" "$(printf '%s\n' "${wrong[@]}" | head -6)" >/dev/null 2>&1
+exit 0

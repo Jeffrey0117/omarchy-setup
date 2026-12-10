@@ -12,6 +12,9 @@ default_im() {
 # the colour the window-titles plugin gave its border, if any.
 target_json() {
   local t address tint
+  # With the sessions list (Super + U) on show, the text is for its line.
+  t="$(omarchy-shell window-titles zone 2>/dev/null)"
+  if [[ $t == *'"into"'* ]]; then printf '%s' "$t"; return; fi
   t="$(hyprctl -j activewindow 2>/dev/null | jq -c --argjson m "$(hyprctl -j monitors 2>/dev/null)" \
     '. as $w | ($m[] | select(.id==$w.monitor)) as $mon | {x:($w.at[0]-$mon.x), y:($w.at[1]-$mon.y), w:$w.size[0], h:$w.size[1], address:$w.address, title:($w.title | sub("^[^\\p{L}\\p{N}]+"; ""))}' 2>/dev/null)"
   [[ $t == \{*\} ]] || t='{}'

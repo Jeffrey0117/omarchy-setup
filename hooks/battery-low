@@ -1,0 +1,15 @@
+#!/bin/bash
+# omarchy-setup, on a low battery (percentage in $1): the power-saver profile,
+# and a word on how many Claude Code sessions are still at work, since they
+# are what drains it. Plugging in puts the profile back (Omarchy's own rule).
+percent="${1:-?}"
+working="$(omarchy-shell window-titles sessionsState 2>/dev/null | jq '[.[] | select(.busy and (.closed | not))] | length' 2>/dev/null)"
+[[ $working =~ ^[0-9]+$ ]] || working=0
+was="$(powerprofilesctl get 2>/dev/null)"
+[[ $was == power-saver ]] || powerprofilesctl set power-saver 2>/dev/null
+if (( working > 0 )); then
+  omarchy-notification-send "電量剩 ${percent}%" "已切到省電模式。還有 ${working} 個 Claude 對話在跑，Super + U 可以看是哪些。" >/dev/null 2>&1
+else
+  omarchy-notification-send "電量剩 ${percent}%" "已切到省電模式。" >/dev/null 2>&1
+fi
+exit 0

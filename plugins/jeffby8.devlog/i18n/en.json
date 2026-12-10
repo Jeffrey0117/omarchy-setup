@@ -1,0 +1,15 @@
+{
+  "tooltip": "Today: at it for %1, Claude at work %2. Click for more.",
+  "missing": "Dev log script not found (~/.claude/scripts/devlog.js)",
+  "hours": "%1h%2",
+  "minutes": "%1m",
+  "card.title": "Today",
+  "card.present": "at it",
+  "card.ai": "Claude at work",
+  "card.turns": "turns",
+  "card.commits": "commits",
+  "card.projects": "Where the time went",
+  "card.none": "Nothing yet today.",
+  "card.week": "The last seven days",
+  "card.open": "Open the full record"
+}

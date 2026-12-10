@@ -39,6 +39,14 @@ for module in "$repo"/hypr/*.lua; do
   ln -sfn "$module" "$hypr/$name.lua"
   grep -q "require(\"hypr.$name\")" "$hypr/hyprland.lua" || printf '\n-- From ~/Projects/omarchy-setup.\nrequire("hypr.%s")\n' "$name" >> "$hypr/hyprland.lua"
 done
+# Omarchy's own hooks: a low battery, and a look over all this after an update.
+for hook in "$repo"/hooks/*; do
+  omarchy hook install "$(basename "$hook")" "$hook" >/dev/null || echo "hook not installed: $(basename "$hook")"
+done
+
+# What hypr/screens.lua runs when a monitor comes or goes.
+mkdir -p "$HOME/.local/bin"
+ln -sfn "$repo/bin/screen-profile" "$HOME/.local/bin/screen-profile"
 hyprctl reload >/dev/null 2>&1 || true
 
 # Chrome additions: the dictionary lookup and the extension it shows through.

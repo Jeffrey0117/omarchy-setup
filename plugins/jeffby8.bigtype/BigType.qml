@@ -50,6 +50,9 @@ Item {
 
   // The window's own colour, as its border and its title label show it.
   property string targetTint: ""
+  // "sessions" when the text goes to the line of the sessions list (Super + U)
+  // and not to a window.
+  property string targetInto: ""
   readonly property color tint: /^#[0-9a-fA-F]{6}$/.test(targetTint) ? targetTint : Commons.Color.accent
   readonly property string targetName: root.targetTitle
 
@@ -84,6 +87,7 @@ Item {
     root.targetAddress = target && target.address ? String(target.address) : ""
     root.targetTitle = target && target.title ? String(target.title).slice(0, 200) : ""
     root.targetTint = target && target.tint ? String(target.tint) : ""
+    root.targetInto = target && target.into ? String(target.into) : ""
     root.imSettled = false
     imSettle.restart()
     root.opened = true
@@ -116,7 +120,7 @@ Item {
     }
     editor.text = ""
     root.dismiss()
-    Quickshell.execDetached(["bash", root.sendScript, text, submit ? "1" : "0"])
+    Quickshell.execDetached(["bash", root.sendScript, text, submit ? "1" : "0", root.targetInto])
   }
 
   OverlayWindow {
