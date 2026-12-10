@@ -749,7 +749,7 @@ PanelWindow {
             color: Commons.Color.foreground
             linkColor: panel.tint
             font.family: panel.readingFamily
-            font.pixelSize: Math.round(panel.readingSize * 1.12)
+            font.pixelSize: panel.readingSize
             lineHeight: 1.45
           }
 
