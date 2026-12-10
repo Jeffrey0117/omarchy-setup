@@ -4,7 +4,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 
-// The row of keycaps: at the middle of the screen's top edge, under the bar, over
+// The row of keycaps: at the middle of the screen's bottom edge, over
 // everything so a recording of a fullscreen app has it too, and only to be
 // looked at. There is no window at all while no key is on show.
 PanelWindow {
@@ -13,14 +13,15 @@ PanelWindow {
   property var service: null
 
   readonly property var entries: service ? service.entries : []
-  readonly property int capHeight: Style.space(28)
+  readonly property int capHeight: Style.space(42)
   // The side of the cap that shows below its face.
-  readonly property int capDepth: Style.space(4)
-  readonly property int capPad: Style.space(9)
-  readonly property int capGap: Style.space(4)
-  readonly property int entryGap: Style.space(12)
-  // Just under the bar, clear of the line being typed at the foot of a terminal.
-  readonly property int fromTop: Style.bar.sizeHorizontal + Style.space(12)
+  readonly property int capDepth: Style.space(6)
+  readonly property int capPad: Style.space(14)
+  readonly property int capGap: Style.space(6)
+  readonly property int entryGap: Style.space(18)
+  readonly property int legendSize: Math.round(capHeight * 0.46)
+  // Low enough to clear the line being typed at the foot of a terminal.
+  readonly property int fromBottom: Style.space(10)
   // Glass caps: the face lets what is under it through, and only the rim and
   // the legend are solid, so the cap reads without hiding the screen.
   readonly property color face: Util.alpha(Commons.Color.foreground, 0.16)
@@ -33,8 +34,8 @@ PanelWindow {
   color: "transparent"
   implicitWidth: Math.max(1, row.implicitWidth)
   implicitHeight: capHeight + capDepth
-  anchors { top: true }
-  margins { top: window.fromTop }
+  anchors { bottom: true }
+  margins { bottom: window.fromBottom }
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
@@ -50,13 +51,13 @@ PanelWindow {
 
     Rectangle {
       anchors.fill: parent
-      radius: Style.space(6)
+      radius: Style.space(9)
       color: window.side
     }
     Rectangle {
       width: parent.width
       height: window.capHeight
-      radius: Style.space(6)
+      radius: Style.space(9)
       color: window.face
       border.width: Math.max(1, Style.space(1))
       border.color: window.rim
@@ -72,11 +73,49 @@ PanelWindow {
         style: Text.Outline
         styleColor: window.legendEdge
         font.family: Style.font.family
-        font.pixelSize: Style.font.subtitle
+        font.pixelSize: window.legendSize
         font.bold: true
       }
     }
   }
+
+  // The input language now in use: a state, not a key, so a solid pill in
+  // a colour of its own for each language, told apart at a glance.
+  component LanguageBadge: Item {
+    id: badge
+    property string language: "en"
+    readonly property bool chinese: language === "zh"
+    // Fixed colours, not the theme's: a theme's own colours can sit close
+    // together, and these two must never be mistaken for each other.
+    readonly property color fill: chinese ? "#f28c38" : "#4aa3f0"
+    readonly property color ink: "#14161a"
+
+    width: Math.ceil(label.implicitWidth) + window.capPad * 2 + Style.space(8)
+    height: window.capHeight + window.capDepth
+
+    Rectangle {
+      width: parent.width
+      height: window.capHeight
+      radius: height / 2
+      color: badge.fill
+      border.width: Math.max(1, Style.space(2))
+      border.color: badge.ink
+
+      Text {
+        id: label
+        textFormat: Text.PlainText
+        anchors.centerIn: parent
+        text: badge.chinese ? "中文" : "EN"
+        color: badge.ink
+        font.family: Style.font.family
+        font.pixelSize: window.legendSize
+        font.bold: true
+      }
+    }
+  }
+
+  Component { id: keycapPart; Keycap {} }
+  Component { id: languagePart; LanguageBadge {} }
 
   Row {
     id: row
@@ -93,9 +132,14 @@ PanelWindow {
 
         Repeater {
           model: entry.modelData.caps
-          delegate: Keycap {
+          delegate: Loader {
             required property string modelData
-            legend: modelData
+            readonly property bool language: modelData.indexOf("lang:") === 0
+            sourceComponent: language ? languagePart : keycapPart
+            onLoaded: {
+              if (language) item.language = modelData.slice(5)
+              else item.legend = modelData
+            }
           }
         }
 
@@ -110,7 +154,7 @@ PanelWindow {
           style: Text.Outline
           styleColor: window.legendEdge
           font.family: Style.font.family
-          font.pixelSize: Style.font.subtitle
+          font.pixelSize: window.legendSize
           font.bold: true
         }
       }

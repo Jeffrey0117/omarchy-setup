@@ -4,7 +4,7 @@ import Quickshell.Io
 import qs.Commons
 import "Keys.js" as Keys
 
-// Shows the key just pressed as keycaps at the top of the screen, for a screen recording or to be sure of what was pressed: modifiers,
+// Shows the key just pressed as keycaps at the bottom of the screen, for a screen recording or to be sure of what was pressed: modifiers,
 // shortcuts, and function and media keys, but not ordinary typing. Off until
 // turned on with `omarchy-shell keycaps toggle`, since it shows every key,
 // passwords too. The keys are read by showmethekey-cli, which needs root to
@@ -37,6 +37,23 @@ Item {
     linger.restart()
   }
 
+  // The input method in use, shown when it changes while keys are on show:
+  // beside the Shift that changed it, or alone when something else did.
+  readonly property string inputMethod: String((InputMethodState.state || {}).current || "")
+  property double loneShiftAt: 0
+
+  // Not a key but a state, so it goes out marked and the window draws it as
+  // a coloured badge rather than a keycap.
+  function languageCap() {
+    return root.inputMethod.indexOf("keyboard-") === 0 ? "lang:en" : "lang:zh"
+  }
+
+  onInputMethodChanged: {
+    if (!root.active || root.inputMethod === "") return
+    var afterShift = Date.now() - root.loneShiftAt < 600
+    root.show(afterShift ? ["Shift", root.languageCap()] : [root.languageCap()])
+  }
+
   function keyEvent(event) {
     var modifier = Keys.modifier(event.key)
     if (modifier) {
@@ -49,6 +66,7 @@ Item {
       if (event.pressed) root.loneModifier = event.key
       else if (root.loneModifier === event.key) {
         root.loneModifier = ""
+        if (modifier === "shift") root.loneShiftAt = Date.now()
         root.show([Keys.label(event.key)])
       }
       return
@@ -88,11 +106,8 @@ Item {
     stdinEnabled: true
     stdout: SplitParser {
       onRead: function(line) {
-        // The first line out means the password was given and keys are coming.
-        if (!root.active) {
-          root.active = true
-          root.show(["Keys on"])
-        }
+        // A line out also means the password was given and keys are coming.
+        root.turnedOn()
         root.readLine(line)
       }
     }
@@ -100,6 +115,28 @@ Item {
       root.active = false
       root.holding = ({})
     }
+  }
+
+  // showmethekey-cli says nothing until a key is pressed, so "Keys on" would
+  // wait for one. Once the password is given pkexec becomes that program, so
+  // look for it instead and say so as soon as it is there.
+  function turnedOn() {
+    if (root.active || !reader.running) return
+    root.active = true
+    root.show(["Keys on"])
+  }
+
+  Timer {
+    interval: 250
+    repeat: true
+    running: reader.running && !root.active
+    onTriggered: if (!readerProbe.running) readerProbe.running = true
+  }
+
+  Process {
+    id: readerProbe
+    command: ["pgrep", "-f", "-x", "(/usr/bin/)?showmethekey-cli"]
+    onExited: function(exitCode) { if (exitCode === 0) root.turnedOn() }
   }
 
   Component.onDestruction: if (reader.running) reader.write("stop\n")
@@ -117,6 +154,8 @@ Item {
     // Shows a line as if showmethekey-cli had sent it, to look at the keycaps
     // without the password.
     function feed(line: string): string { root.readLine(line); return "ok" }
+    // Shows a language badge ("zh" or "en") the same way, beside a Shift cap.
+    function language(code: string): string { root.show(["Shift", "lang:" + code]); return "ok" }
   }
 
   KeycapsWindow { service: root }
