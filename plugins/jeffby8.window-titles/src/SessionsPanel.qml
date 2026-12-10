@@ -473,7 +473,7 @@ PanelWindow {
     // as a phone's, not the screen's.
     width: Math.min(parent.width - Style.space(40), panel.listWidth + panel.readingWidth + Style.space(64))
     height: Math.min(parent.height - Style.space(56), Style.space(700))
-    color: Commons.Color.background
+    color: Util.alpha(Commons.Color.background, 0.88)
     border.width: Math.max(1, Style.space(2))
     border.color: Commons.Color.foreground
 
