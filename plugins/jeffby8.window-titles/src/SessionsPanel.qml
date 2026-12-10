@@ -34,6 +34,11 @@ PanelWindow {
 
   readonly property int rowHeight: Style.font.body + Style.font.caption * 2 + Style.space(28)
   readonly property int mostRows: 7
+  // The list stays this tall with few sessions, for the reply beside it.
+  readonly property int leastRows: 6
+  readonly property int listWidth: Style.space(440)
+  // The chosen session, and what it last answered.
+  readonly property var chosenSession: sessions.length > chosen && chosen >= 0 ? sessions[chosen] : null
 
   color: "transparent"
   anchors { top: true; bottom: true; left: true; right: true }
@@ -51,9 +56,9 @@ PanelWindow {
   Rectangle {
     id: card
     anchors.centerIn: parent
-    width: Math.min(parent.width - Style.space(40), Style.space(620))
+    width: Math.min(parent.width - Style.space(40), Style.space(1180))
     height: heading.height + list.height + Style.space(44) + (panel.editing ? editor.height + Style.space(12) : hint.height + Style.space(10))
-    color: Util.alpha(Commons.Color.background, 0.97)
+    color: Commons.Color.background
     border.width: Math.max(1, Style.space(2))
     border.color: Commons.Color.foreground
 
@@ -85,6 +90,10 @@ PanelWindow {
           panel.chosen = (panel.chosen + 1) % count
         } else if (count && (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab || event.key === Qt.Key_K)) {
           panel.chosen = (panel.chosen + count - 1) % count
+        } else if (event.key === Qt.Key_PageUp) {
+          replyView.contentY = Math.max(0, replyView.contentY - replyView.height * 0.8)
+        } else if (event.key === Qt.Key_PageDown) {
+          replyView.contentY = Math.min(Math.max(0, replyView.contentHeight - replyView.height), replyView.contentY + replyView.height * 0.8)
         } else if (count && (event.key === Qt.Key_X || event.key === Qt.Key_Delete)) {
           var doomed = panel.sessions[panel.chosen]
           if (!doomed.closed) {
@@ -116,8 +125,8 @@ PanelWindow {
       id: list
       x: Style.space(12)
       y: heading.y + heading.height + Style.space(12)
-      width: parent.width - Style.space(24)
-      height: Math.min(panel.sessions.length, panel.mostRows) * panel.rowHeight
+      width: panel.listWidth
+      height: Math.max(panel.leastRows, Math.min(panel.sessions.length, panel.mostRows)) * panel.rowHeight
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       model: panel.sessions
@@ -224,13 +233,54 @@ PanelWindow {
         }
     }
 
+    // What the chosen session last answered, its end in view: Page Up and
+    // Page Down, or the wheel, move through it.
+    Rectangle {
+      id: replyPane
+      x: list.x + list.width + Style.space(14)
+      y: list.y
+      width: parent.width - x - Style.space(14)
+      height: list.height
+      color: Util.alpha(Commons.Color.foreground, 0.05)
+      border.width: 1
+      border.color: Util.alpha(Commons.Color.foreground, 0.2)
+
+      Flickable {
+        id: replyView
+        anchors.fill: parent
+        anchors.margins: Style.space(12)
+        clip: true
+        contentHeight: replyText.height
+        boundsBehavior: Flickable.StopAtBounds
+
+        function toEnd() { contentY = Math.max(0, contentHeight - height) }
+        onContentHeightChanged: toEnd()
+
+        Text {
+          id: replyText
+          textFormat: Text.PlainText
+          width: replyView.width
+          wrapMode: Text.Wrap
+          text: !panel.chosenSession ? ""
+            : panel.chosenSession.closed ? "已關閉。Enter 把它接回來。"
+            : panel.chosenSession.reply ? panel.chosenSession.reply
+            : "還沒有回覆可以顯示。"
+          color: panel.chosenSession && panel.chosenSession.reply ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.5)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          lineHeight: 1.25
+          onTextChanged: replyView.toEnd()
+        }
+      }
+    }
+
     Text {
       id: hint
       visible: !panel.editing && panel.sessions.length > 0
       textFormat: Text.PlainText
       x: Style.space(20)
       y: list.y + list.height + Style.space(8)
-      text: "↑↓ 選　Enter 前往，已關閉的會重開　S 丟一句話　R 改名　X 關掉視窗　Esc 離開"
+      text: "↑↓ 選　Enter 前往，已關閉的會重開　S 丟一句話　R 改名　X 關掉視窗　PgUp PgDn 翻回覆　Esc 離開"
       color: Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption

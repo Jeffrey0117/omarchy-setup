@@ -151,7 +151,15 @@ case "${1:-list}" in
             if [[ -n $file ]]; then
               last=$(tac "$file" | grep -a -m 1 '"type":"last-prompt"' | jq -r '.lastPrompt // empty' 2>/dev/null || true)
             fi
-            jq -nc --arg address "$address" --arg id "$id" --arg last "${last:0:120}" '{ ($address): { id: $id, last: $last } }'
+            # And what it last answered: the newest of its messages that has
+            # words in it, the ones that only call a tool passed over.
+            reply=""
+            if [[ -n $file ]]; then
+              reply=$(tac "$file" | grep -a -m 15 '"type":"assistant"' \
+                | jq -rs '[ .[] | [ .message.content[]? | select(.type == "text") | .text ] | join("\n") | select(. != "") ] | first // ""' 2>/dev/null || true)
+            fi
+            jq -nc --arg address "$address" --arg id "$id" --arg last "${last:0:120}" --arg reply "${reply:0:4000}" \
+              '{ ($address): { id: $id, last: $last, reply: $reply } }'
             break
           fi
         done
@@ -200,7 +208,7 @@ case "${1:-list}" in
     jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" --argjson live "$live" --argjson now "$now" --arg dir "$CLAUDE_DIR" '
       {
         open: ($open | with_entries(.value as $session | ($live | map(select(.id == $session.id)) | first) as $running
-          | .value = { id: $session.id, last: $session.last,
+          | .value = { id: $session.id, last: $session.last, reply: ($session.reply // ""),
                        name: ($names[$session.id] // (if $running.kind == "bg" then ($running.title // "") else "" end)),
                        record: (if $running.kind == "bg" then "\($dir)/sessions/\($running.pid).json" else "" end),
                        cwd: ($running.cwd // ""), age: ($now - ($running.started // $now)) })),

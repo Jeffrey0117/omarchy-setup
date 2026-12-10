@@ -359,6 +359,10 @@ Item {
     if (entry.age > 0) text += "  ·  開了 " + root.agoText(entry.age).replace(" 前", "").replace("前", "")
     return text
   }
+  function replyOf(address) {
+    var entry = root.entryOf(address)
+    return entry && entry.reply ? String(entry.reply) : ""
+  }
   function lastOf(address) {
     var entry = root.entryOf(address)
     return entry && entry.last ? String(entry.last).replace(/\s+/g, " ") : ""
@@ -394,6 +398,7 @@ Item {
         named: !!root.names[address],
         where: "工作區 " + workspace + root.detailOf(address),
         last: root.lastOf(address),
+        reply: root.replyOf(address),
         workspace: workspace,
         busy: busy,
         done: !!root.finished[address],
