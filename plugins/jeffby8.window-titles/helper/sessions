@@ -339,6 +339,8 @@ case "${1:-list}" in
       asked=$(tac "$file" | grep -a '"type":"user"' | grep -a -v -m 8 '"tool_use_id"' \
         | jq -cs '[ .[] | select(.type == "user" and (.isMeta | not) and (.isSidechain | not) and (.isCompactSummary | not))
                     | { at: (.timestamp // ""), text: (.message.content | if type == "string" then . else ([ .[]? | select(.type == "text") | .text ] | join("\n")) end) }
+                    # A command run in its shell (typed after "!") reads as it was typed.
+                    | .text |= (if startswith("<bash-input>") then "! " + (sub("^<bash-input>\\s*"; "") | sub("</bash-input>[\\s\\S]*$"; "")) else . end)
                     | select(.text != "" and (.text | startswith("<") | not)) ] | first // {}' 2>/dev/null | head -n 1 || true)
       [[ -n $asked ]] || asked='{}'
       last=$(jq -r '.text // ""' <<<"$asked")
@@ -346,6 +348,22 @@ case "${1:-list}" in
       answered=$(tac "$file" | grep -a -m 15 '"type":"assistant"' \
         | jq -cs '[ .[] | { at: (.timestamp // ""), text: ([ .message.content[]? | select(.type == "text") | .text ] | join("\n")) } | select(.text != "") ] | first // {}' 2>/dev/null | head -n 1 || true)
       [[ -n $answered ]] || answered='{}'
+      # A command run in its shell: what it printed is the answer, ahead of
+      # anything Claude went on to say about it. Its last lines, if many.
+      if [[ $(jq -r '.text // ""' <<<"$asked") == "! "* ]]; then
+        local printed
+        printed=$(tac "$file" | grep -a -m 4 '<bash-stdout>' \
+          | jq -cs '[ .[] | select(.type == "user") | { at: (.timestamp // ""), text: (.message.content | if type == "string" then . else ([ .[]? | select(.type == "text") | .text ] | join("\n")) end) }
+                      | select(.text | startswith("<bash-stdout>"))
+                      | .text |= ([ (capture("<bash-stdout>(?<out>[\\s\\S]*?)</bash-stdout>").out), ((capture("<bash-stderr>(?<err>[\\s\\S]*?)</bash-stderr>") // {err: ""}).err) ]
+                                  | map(select(. != "")) | join("\n") | split("\n") | (if length > 200 then ["…"] + .[-200:] else . end) | join("\n")) ] | first // {}' 2>/dev/null | head -n 1 || true)
+        [[ -n $printed ]] || printed='{}'
+        answered=$(jq -cn --argjson asked "$asked" --argjson answered "$answered" --argjson printed "$printed" '
+          if ($printed.at // "") == "" or $printed.at < ($asked.at // "") then $answered
+          else ("~~~\n" + (if $printed.text == "" then "（沒有輸出）" else ($printed.text | gsub("~~~"; "~ ~ ~")) end) + "\n~~~") as $shown
+            | if ($answered.at // "") > $printed.at then { at: $answered.at, text: ($shown + "\n\n" + $answered.text) } else { at: $printed.at, text: $shown } end
+          end' 2>/dev/null || echo "$answered")
+      fi
       reply=$(jq -r '.text // ""' <<<"$answered")
       # The answer on record is to something asked before: what was last
       # asked has had no words in answer yet.
