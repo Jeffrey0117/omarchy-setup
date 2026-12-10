@@ -93,6 +93,23 @@ PanelWindow {
   property bool answersFirst: true
   readonly property var trays: answersFirst ? ["new", "working", "read", "closed", "draft"] : ["working", "new", "read", "closed", "draft"]
   function keyOf(one) { return one.address || one.id }
+  readonly property var trayNames: ({ "new": "沒讀的", "working": "在跑", "read": "讀過的", "closed": "已關閉", "draft": "新對話" })
+  function trayAt(index) {
+    var one = shown[index]
+    return one ? settledTray[keyOf(one)] || trayOf(one) : ""
+  }
+  // The tray's name and count, for the first row of each tray; "" for the rest.
+  function headOf(index) {
+    var tray = trayAt(index)
+    if (tray === "" || tray === "draft" || (index > 0 && trayAt(index - 1) === tray)) return ""
+    var count = 0
+    for (var i = 0; i < shown.length; i++) if (trayAt(i) === tray) count++
+    return trayNames[tray] + "　" + count
+  }
+  // When each session was last seen doing something: at work, with an answer
+  // unread, or its window the one in use. Those read are in that order, the
+  // latest first, so the ones just used are the ones at hand.
+  property var touched: ({})
   function trayOf(one) {
     return one.draft ? "draft" : one.closed ? "closed" : one.busy ? "working" : one.done ? "new" : "read"
   }
@@ -108,6 +125,11 @@ PanelWindow {
     if (!listed) return
     var rows = listed.map(function(one, index) { return { one: one, index: index, tray: trayOf(one) } })
     var trayOrder = trays
+    var seenAt = Object.assign({}, touched)
+    for (var t = 0; t < listed.length; t++) {
+      if (!listed[t].closed && (listed[t].focused || listed[t].busy || listed[t].done)) seenAt[keyOf(listed[t])] = Date.now()
+    }
+    touched = seenAt
     rows.sort(function(a, b) {
       var byTray = trayOrder.indexOf(a.tray) - trayOrder.indexOf(b.tray)
       if (byTray) return byTray
@@ -115,6 +137,10 @@ PanelWindow {
       if (a.tray === "new" && a.one.doneAt !== b.one.doneAt) return (a.one.doneAt || 0) - (b.one.doneAt || 0)
       // The session come from is known already: last in its tray.
       if (!!a.one.focused !== !!b.one.focused) return a.one.focused ? 1 : -1
+      if (a.tray === "read") {
+        var byUse = (seenAt[keyOf(b.one)] || 0) - (seenAt[keyOf(a.one)] || 0)
+        if (byUse) return byUse
+      }
       return a.index - b.index
     })
     var tray = {}
@@ -781,18 +807,36 @@ PanelWindow {
         readonly property bool answered: !modelData.closed && !modelData.busy && !!modelData.done
         readonly property string saying: panel.preview(modelData)
 
+        // The first row of a tray has the tray's name over it, and how many
+        // are in it.
+        readonly property string head: panel.headOf(index)
+        readonly property real headHeight: head !== "" ? Style.font.caption + Style.space(16) : 0
+
         width: list.width
-        height: panel.rowHeight
+        height: panel.rowHeight + headHeight
         color: "transparent"
-        Binding { target: panel; property: "markY"; value: row.y; when: row.here }
+        Binding { target: panel; property: "markY"; value: row.y + row.headHeight; when: row.here }
+
+        Text {
+          textFormat: Text.PlainText
+          visible: row.head !== ""
+          x: Style.space(10)
+          y: Style.space(9)
+          text: row.head
+          color: panel.trayAt(row.index) === "new" ? panel.lampDone : panel.trayAt(row.index) === "working" ? panel.lampWorking : Util.alpha(Commons.Color.foreground, 0.5)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          font.bold: true
+        }
+
+        Item {
+        id: body
+        y: row.headHeight
+        width: parent.width
+        height: panel.rowHeight
 
         MouseArea {
           anchors.fill: parent
-          hoverEnabled: true
-          onPositionChanged: function(mouse) {
-            var at = mapToItem(null, mouse.x, mouse.y)
-            panel.hoverTo(row.index, Math.round(at.x), Math.round(at.y))
-          }
           onClicked: { panel.goTo(row.index); field.forceActiveFocus() }
           onDoubleClicked: panel.picked(row.modelData)
         }
@@ -906,6 +950,25 @@ PanelWindow {
           font.pixelSize: Style.font.bodySmall
           font.bold: row.answered
           opacity: row.working && !panel.beat ? 0.4 : 1
+        }
+
+        // The pointer chooses a row only over its face and its name, the
+        // row's whole height there, so that going down the faces goes from
+        // one row to the next with no gap between: over the whole row, the
+        // pointer crossing the list on its way elsewhere went through one
+        // session after another. Clicks pass through.
+        MouseArea {
+          width: name.x + Math.min(name.width, name.implicitWidth) + Style.space(8)
+          height: parent.height
+          acceptedButtons: Qt.NoButton
+          hoverEnabled: true
+          function tell() {
+            var at = mapToItem(null, mouseX, mouseY)
+            panel.hoverTo(row.index, Math.round(at.x), Math.round(at.y))
+          }
+          onEntered: tell()
+          onPositionChanged: tell()
+        }
         }
       }
     }
@@ -1100,6 +1163,9 @@ PanelWindow {
         // The line typed into growing takes height from the view: an answer
         // at its end stays at its end.
         onHeightChanged: if (!panel.unsettled && held()) toEnd()
+        function nudge(direction) {
+          contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), contentY + direction * panel.readingSize * 5))
+        }
         function page(direction) {
           contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), contentY + direction * height * 0.8))
         }
@@ -1367,10 +1433,14 @@ PanelWindow {
               panel.nextFinished()
             } else if (event.key === Qt.Key_Backtab) {
               panel.goBack()
-            } else if (event.key === Qt.Key_Down) {
-              panel.choose(1)
-            } else if (event.key === Qt.Key_Up) {
-              panel.choose(-1)
+            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+              // The arrows alone are the answer's, a few lines at a time:
+              // reading is what is done here most. With Alt, the next
+              // session. (Super with an arrow is Hyprland's, and never
+              // gets here.)
+              var step = event.key === Qt.Key_Down ? 1 : -1
+              if (event.modifiers & (Qt.AltModifier | Qt.MetaModifier)) panel.choose(step)
+              else view.nudge(step)
             } else if (event.key === Qt.Key_PageUp) {
               view.page(-1)
             } else if (event.key === Qt.Key_PageDown) {
@@ -1413,7 +1483,7 @@ PanelWindow {
       y: parent.height - height - Style.space(12)
       text: panel.more
         ? "R 改名　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回"
-        : "↑↓ 看下一封　　Tab 下個做完的　　Shift+Tab 回剛剛那個　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
+        : "↑↓ 捲回覆　　Alt+↑↓ 換對話　　Tab 下個做完的　　Shift+Tab 回剛剛那個　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
       color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
