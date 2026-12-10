@@ -430,24 +430,29 @@ Item {
   }
 
   // Says something to an open session, as if typed in its window and Enter
-  // pressed. The list goes first: while it is up it has the keyboard, and the
-  // helper needs the session's window to take it for a moment.
+  // pressed. The list stays up but lets go of the keyboard meanwhile: the
+  // helper needs the session's window to hold it for a moment.
   property var toSay: null
+  property bool yielding: false
   function say(session, text) {
     if (session.closed || !/^(0x)?[0-9a-fA-F]+$/.test(session.address) || !text) return
     root.toSay = { address: session.address.indexOf("0x") === 0 ? session.address : "0x" + session.address, text: text }
-    root.sessionsShown = false
+    root.yielding = true
     sayNow.restart()
   }
   Timer {
     id: sayNow
-    interval: 250
+    interval: 200
     onTriggered: {
       if (!root.toSay) return
       Quickshell.execDetached([root.helper, "send", root.toSay.address, root.toSay.text])
       root.toSay = null
+      saidIt.restart()
     }
   }
+  // The helper is done in about a second: the keyboard comes back to the list,
+  // and the session is read again for what it makes of it.
+  Timer { id: saidIt; interval: 1400; onTriggered: { root.yielding = false; root.readKnown() } }
 
   // Closes an open session's window. The session is saved as it goes, and
   // turns up among the closed ones.
@@ -483,6 +488,7 @@ Item {
     SessionsPanel {
       service: root
       sessions: root.sessionList
+      yielding: root.yielding
       // Starts on the session after the one in use: Enter alone goes on to
       // the next.
       chosen: {
@@ -495,7 +501,7 @@ Item {
       onRenamed: function(session, name) { root.rename(session, name) }
       onCloseAsked: function(session) { root.closeSession(session) }
       onSaid: function(session, text) { root.say(session, text) }
-      onDismissed: root.sessionsShown = false
+      onDismissed: { root.sessionsShown = false; root.yielding = false }
     }
   }
 

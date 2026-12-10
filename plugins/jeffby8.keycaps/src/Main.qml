@@ -4,7 +4,7 @@ import Quickshell.Io
 import qs.Commons
 import "Keys.js" as Keys
 
-// Shows the key just pressed as keycaps at the bottom of the screen, for a screen recording or to be sure of what was pressed: modifiers,
+// Shows the key just pressed as keycaps at the top of the screen, for a screen recording or to be sure of what was pressed: modifiers,
 // shortcuts, and function and media keys, but not ordinary typing. Off until
 // turned on with `omarchy-shell keycaps toggle`, since it shows every key,
 // passwords too. The keys are read by showmethekey-cli, which needs root to

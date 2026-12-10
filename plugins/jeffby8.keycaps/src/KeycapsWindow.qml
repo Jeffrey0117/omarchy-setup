@@ -4,7 +4,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 
-// The row of keycaps: at the middle of the screen's bottom edge, over
+// The row of keycaps: at the middle of the screen's top edge, under the bar, over
 // everything so a recording of a fullscreen app has it too, and only to be
 // looked at. There is no window at all while no key is on show.
 PanelWindow {
@@ -19,8 +19,8 @@ PanelWindow {
   readonly property int capPad: Style.space(9)
   readonly property int capGap: Style.space(4)
   readonly property int entryGap: Style.space(12)
-  // Low enough to clear the line being typed at the foot of a terminal.
-  readonly property int fromBottom: Style.space(10)
+  // Just under the bar, clear of the line being typed at the foot of a terminal.
+  readonly property int fromTop: Style.bar.sizeHorizontal + Style.space(12)
   // Glass caps: the face lets what is under it through, and only the rim and
   // the legend are solid, so the cap reads without hiding the screen.
   readonly property color face: Util.alpha(Commons.Color.foreground, 0.16)
@@ -33,8 +33,8 @@ PanelWindow {
   color: "transparent"
   implicitWidth: Math.max(1, row.implicitWidth)
   implicitHeight: capHeight + capDepth
-  anchors { bottom: true }
-  margins { bottom: window.fromBottom }
+  anchors { top: true }
+  margins { top: window.fromTop }
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None

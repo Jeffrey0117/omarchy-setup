@@ -158,7 +158,7 @@ case "${1:-list}" in
               reply=$(tac "$file" | grep -a -m 15 '"type":"assistant"' \
                 | jq -rs '[ .[] | [ .message.content[]? | select(.type == "text") | .text ] | join("\n") | select(. != "") ] | first // ""' 2>/dev/null || true)
             fi
-            jq -nc --arg address "$address" --arg id "$id" --arg last "${last:0:120}" --arg reply "${reply:0:4000}" \
+            jq -nc --arg address "$address" --arg id "$id" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" \
               '{ ($address): { id: $id, last: $last, reply: $reply } }'
             break
           fi
