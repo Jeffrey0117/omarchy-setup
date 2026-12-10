@@ -90,6 +90,8 @@ PanelWindow {
   property var order: []
   property var settledTray: ({})
   function arrange() {
+    // Asked for before the list has been worked out, as the panel is made.
+    if (!listed) return
     var rows = listed.map(function(one, index) { return { one: one, index: index, tray: trayOf(one) } })
     var trayOrder = trays
     rows.sort(function(a, b) {
@@ -148,11 +150,12 @@ PanelWindow {
   property bool naming: false
   // The session Ctrl + X was pressed on while at work: once more closes it.
   property string sure: ""
-  // What was said from here, by window, until the session's own record of
-  // what it was last asked has caught up.
+  // What was said from here, by window: { text, reply, last, ran }, with the
+  // answer and the record of what was last asked as they stood then. It
+  // stays on show under the old answer until a new answer is in: the
+  // session's own record of what it was asked is only written later, and
+  // until then nothing else would show what was said.
   property var sent: ({})
-  // A session seen at work after something was said to it has taken it: its
-  // record of what it was last asked is only written later.
   onSessionsChanged: {
     // Brought up before the sessions were read: settle the order now.
     if (shownNow && order.length === 0 && sessions.length) arrange()
@@ -161,21 +164,31 @@ PanelWindow {
     for (var key in sent) next[key] = sent[key]
     for (var i = 0; i < sessions.length; i++) {
       var one = sessions[i]
-      if (!one.closed && one.busy && next[one.address || one.id] !== undefined) { delete next[one.address || one.id]; changed = true }
+      var entry = next[one.address || one.id]
+      if (!entry || one.closed) continue
+      var answered = String(one.reply || "") !== entry.reply
+      var recorded = String(one.last || "") !== entry.last
+      if (one.busy && !entry.ran) {
+        next[one.address || one.id] = { text: entry.text, reply: entry.reply, last: entry.last, ran: true }
+        changed = true
+      } else if ((answered && recorded) || (entry.ran && !one.busy)) {
+        // Answered and on record, or its turn over: nothing left to stand in for.
+        delete next[one.address || one.id]
+        changed = true
+      }
     }
     if (changed) sent = next
   }
   property real sentAt: 0
   property real now: 0
+  readonly property var pending: session && !session.closed ? (sent[session.address || session.id] || null) : null
+  // What was said and not yet answered: shown under the old answer.
+  readonly property string waiting: pending && String(session.reply || "") === pending.reply ? pending.text : ""
+  // What the answer on show was asked: what was said from here, until the
+  // session's record has caught up with it.
+  readonly property string askedText: !session ? "" : pending && waiting === "" && String(session.last || "") === pending.last ? pending.text : String(session.last || "")
   // Not taken up by the session this long after: it likely never arrived.
-  readonly property bool lost: waiting !== "" && now - sentAt > 20000
-  readonly property string waiting: {
-    if (!session || session.closed) return ""
-    var text = sent[session.address || session.id] || ""
-    if (!text) return ""
-    var asked = String(session.last || "")
-    return asked !== "" && text.replace(/\s+/g, " ").indexOf(asked.slice(0, 40)) === 0 ? "" : text
-  }
+  readonly property bool lost: waiting !== "" && !pending.ran && now - sentAt > 20000
 
   // What a session says is set for reading, not as a terminal: a text face
   // at a size to read from where one sits, lines apart, and no wider than is
@@ -256,7 +269,7 @@ PanelWindow {
     } else {
       var next = {}
       for (var key in sent) next[key] = sent[key]
-      next[session.address || session.id] = text
+      next[session.address || session.id] = { text: text, reply: String(session.reply || ""), last: String(session.last || ""), ran: false }
       sent = next
       sentAt = Date.now()
       now = sentAt
@@ -511,7 +524,7 @@ PanelWindow {
 
           // What was asked.
           Rectangle {
-            visible: !!panel.session && !panel.session.closed && !!panel.session.last
+            visible: !!panel.session && !panel.session.closed && panel.askedText !== ""
             width: parent.width
             height: asked.height + Style.space(18)
             color: Util.alpha(Commons.Color.foreground, 0.07)
@@ -523,7 +536,7 @@ PanelWindow {
               y: Style.space(9)
               width: parent.width - Style.space(24)
               wrapMode: Text.Wrap
-              text: panel.session && panel.session.last ? "› " + panel.session.last : ""
+              text: panel.askedText !== "" ? "› " + panel.askedText : ""
               color: Util.alpha(Commons.Color.foreground, 0.85)
               font.family: panel.readingFamily
               font.pixelSize: panel.readingSize - 1
@@ -604,8 +617,8 @@ PanelWindow {
           Text {
             visible: text !== ""
             textFormat: Text.PlainText
-            text: !panel.session || panel.session.closed ? "" : panel.lost ? "好像沒送到，再送一次看看" : panel.waiting !== "" ? "送出中…" : panel.session.busy ? "● 在跑…" : ""
-            color: panel.lost || panel.waiting !== "" ? panel.tint : panel.lampWorking
+            text: !panel.session || panel.session.closed ? "" : panel.lost ? "好像沒送到，再送一次看看" : panel.waiting !== "" && !panel.pending.ran ? "送出中…" : panel.session.busy || panel.waiting !== "" ? "● 在跑…" : ""
+            color: panel.lost || (panel.waiting !== "" && !panel.pending.ran) ? panel.tint : panel.lampWorking
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
             font.bold: true
