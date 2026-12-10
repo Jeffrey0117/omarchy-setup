@@ -500,7 +500,9 @@ Item {
   // Closes an open session's window. The session is saved as it goes, and
   // turns up among the closed ones.
   function closeSession(session) {
-    if (session.kept && session.tmux) {
+    // One kept in tmux would go on without its window: closing it from here
+    // means ending it, and its window goes with it.
+    if (session.tmux) {
       Quickshell.execDetached([root.helper, "end", session.tmux])
       afterClose.restart()
       return

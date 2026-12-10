@@ -7,13 +7,68 @@
 #
 #   ct [arguments for claude]
 #
-# Inside one of these already, it is plain claude.
+# This is what `claude` runs, from a shell or from the agent launcher: Omarchy's
+# dispatcher for claude (~/.local/state/omarchy/agent-accounts/bin/claude) is
+# pointed here by bash/claude-in-tmux.sh. So it must never stand in the way:
+# anything that is not a plain interactive start in a terminal, and any failure
+# on the way to tmux, runs Claude Code the ordinary way.
+#
+#   CT_PLAIN=1 claude    the ordinary way, this once
 
-set -euo pipefail
+set -u
 
-if [[ -n ${TMUX:-} ]]; then
-  exec claude "$@"
-fi
+# The ordinary way: as the selected account, past the dispatchers.
+plain() {
+  if command -v omarchy-agent-account-exec >/dev/null; then
+    exec omarchy-agent-account-exec claude "$@"
+  fi
+  real=$(type -aP claude | grep -vF /omarchy/agent-accounts/bin/ | head -n 1)
+  [[ -n $real ]] || { echo "claude: command not found" >&2; exit 127; }
+  exec "$real" "$@"
+}
+
+[[ -z ${TMUX:-} && -z ${CT_PLAIN:-} && -t 0 && -t 1 ]] || plain "$@"
+command -v tmux >/dev/null || plain "$@"
+
+# Printing and going, the background, and the subcommands are not sessions to
+# sit in.
+for argument in "$@"; do
+  case $argument in
+  -p | --print | -v | --version | -h | --help | --bg | --background) plain "$@" ;;
+  esac
+done
+case ${1:-} in
+accept-program | agents | attach | auth | auto-mode | doctor | gateway | import | install | logs | mcp | plugin | plugins | purge | respawn | rm | setup-token | stop | kill | ultrareview | update | upgrade)
+  plain "$@"
+  ;;
+esac
 
 conf="$(dirname "$(readlink -f "$0")")/../tmux/claude.conf"
-exec tmux -L claude -f "$conf" new-session -s "c$(date +%m%d-%H%M%S)" -c "$PWD" claude "$@"
+name="c$(date +%m%d-%H%M%S)-$$"
+tm=(tmux -L claude -f "$conf")
+
+# The account the launcher chose goes with it: a session's environment is
+# otherwise the tmux server's.
+keep=()
+for variable in CLAUDE_CONFIG_DIR OMARCHY_AGENT_CLAUDE_HOME; do
+  [[ -v $variable ]] && keep+=(-e "$variable=${!variable}")
+done
+
+runner=(omarchy-agent-account-exec claude)
+command -v omarchy-agent-account-exec >/dev/null || runner=("$(type -aP claude | grep -vF /omarchy/agent-accounts/bin/ | head -n 1)")
+
+# The first of these starts the tmux server, which everything in the sessions
+# runs under: in the agents' slice, so it all yields to what is being used
+# (systemd/app-agents.slice).
+scope=()
+if ! "${tm[@]}" list-sessions >/dev/null 2>&1 && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] && command -v systemd-run >/dev/null; then
+  scope=(systemd-run --user --scope --quiet --collect --slice=app-agents.slice --)
+fi
+
+start=("${tm[@]}" new-session -d -s "$name" -c "$PWD" -x "$(tput cols 2>/dev/null || echo 120)" -y "$(tput lines 2>/dev/null || echo 40)" "${keep[@]}" -- "${runner[@]}" "$@")
+if ! "${scope[@]}" "${start[@]}" 2>/dev/null; then
+  # Once more without the slice, then the ordinary way.
+  "${start[@]}" 2>/dev/null || plain "$@"
+fi
+
+exec "${tm[@]}" attach-session -t "=$name"
