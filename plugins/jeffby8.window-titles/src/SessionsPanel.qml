@@ -75,6 +75,9 @@ PanelWindow {
     return asked !== "" && text.replace(/\s+/g, " ").indexOf(asked.slice(0, 40)) === 0 ? "" : text
   }
 
+  // The lamps: at work, and answered.
+  readonly property color lampWorking: "#f0c64a"
+  readonly property color lampDone: "#5fd17a"
   readonly property int rowHeight: Style.font.body + Style.space(22)
   readonly property int listWidth: Style.space(300)
 
@@ -206,36 +209,47 @@ PanelWindow {
           font.bold: row.here
         }
 
-        // Only the one that has answered and not been looked at stands out:
-        // that is the one wanting you. At work is a quiet dot that breathes,
-        // and one with nothing going on is dimmer still.
-        Rectangle {
+        // A lamp, the same for every session whatever its own colour: yellow
+        // and breathing while at work, green and steady once it has answered
+        // and not been looked at, unlit with nothing going on.
+        Item {
           id: state
-          readonly property bool loud: !row.modelData.closed && !row.modelData.busy && row.modelData.done
+          readonly property bool working: !row.modelData.closed && !!row.modelData.busy
+          readonly property bool answered: !row.modelData.closed && !row.modelData.busy && !!row.modelData.done
           anchors.right: parent.right
-          anchors.rightMargin: Style.space(10)
+          anchors.rightMargin: Style.space(12)
           anchors.verticalCenter: parent.verticalCenter
-          width: stateText.width + (loud ? Style.space(14) : 0)
-          height: stateText.height + Style.space(6)
-          radius: height / 2
-          color: loud ? row.tint : "transparent"
+          width: stateText.width + lamp.width + Style.space(7)
+          height: stateText.height
 
           Text {
             id: stateText
             textFormat: Text.PlainText
-            anchors.centerIn: parent
-            text: row.modelData.closed ? "已關閉" : row.modelData.busy ? "● 在跑" : row.modelData.done ? "✓ 回你了" : row.modelData.kept ? "背景閒著" : "閒著"
-            color: state.loud ? Commons.Color.background : row.modelData.busy ? row.tint : Util.alpha(Commons.Color.foreground, 0.4)
+            anchors.verticalCenter: parent.verticalCenter
+            text: row.modelData.closed ? "已關閉" : state.working ? "在跑" : state.answered ? "完成" : row.modelData.kept ? "背景" : ""
+            color: state.working ? panel.lampWorking : state.answered ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.4)
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
-            font.bold: state.loud
+            font.bold: state.answered
+          }
+
+          Rectangle {
+            id: lamp
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(11)
+            height: width
+            radius: width / 2
+            color: state.working ? panel.lampWorking : state.answered ? panel.lampDone : "transparent"
+            border.width: state.working || state.answered ? 0 : 1
+            border.color: Util.alpha(Commons.Color.foreground, 0.3)
 
             SequentialAnimation on opacity {
-              running: !!row.modelData.busy
+              running: state.working
               loops: Animation.Infinite
               alwaysRunToEnd: true
-              NumberAnimation { to: 0.35; duration: 800 }
-              NumberAnimation { to: 1; duration: 800 }
+              NumberAnimation { to: 0.3; duration: 700 }
+              NumberAnimation { to: 1; duration: 700 }
             }
           }
         }
@@ -365,8 +379,8 @@ PanelWindow {
           Text {
             visible: !!panel.session && !panel.session.closed
             textFormat: Text.PlainText
-            text: !panel.session ? "" : panel.lost ? "好像沒送到：它沒有收到這句，再送一次看看" : panel.waiting !== "" ? "送出中…" : panel.session.busy ? "● 在跑，做完會通知你" : panel.session.done ? "✓ 回你了，上面是它的回覆" : "閒著，可以交代事情"
-            color: panel.tint
+            text: !panel.session ? "" : panel.lost ? "好像沒送到：它沒有收到這句，再送一次看看" : panel.waiting !== "" ? "送出中…" : panel.session.busy ? "● 在跑，做完會通知你" : panel.session.done ? "● 完成，上面是它的回覆" : "閒著，可以交代事情"
+            color: !panel.session || panel.lost || panel.waiting !== "" ? panel.tint : panel.session.busy ? panel.lampWorking : panel.session.done ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.5)
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
             font.bold: true
