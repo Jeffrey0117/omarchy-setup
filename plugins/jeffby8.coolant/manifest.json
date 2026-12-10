@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "jeffby8.coolant",
+  "name": "Coolant",
+  "version": "1.0.0",
+  "author": "jeffby8",
+  "description": "Lights up on the bar when the machine runs hot or a program hogs the CPU, and offers a fix to agree to with Enter",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": { "displayName": "Coolant", "description": "Lights up when the machine runs hot, with a fix to agree to", "category": "System", "allowMultiple": false, "defaultSection": "right" }
+}

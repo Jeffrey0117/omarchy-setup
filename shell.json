@@ -13,7 +13,7 @@
           "id": "omarchy.menu"
         },
         {
-          "id": "omarchy.workspaces"
+          "id": "jeffby8.workspaces"
         }
       ],
       "centerBegin": [
@@ -50,6 +50,9 @@
       "right": [
         {
           "id": "omarchy.tray"
+        },
+        {
+          "id": "jeffby8.coolant"
         },
         {
           "id": "omarchy.camera"
@@ -102,13 +105,22 @@
   },
   "plugins": [
     {
-      "id": "jeffby8.scroll-arrows"
-    },
-    {
       "id": "jeffby8.bigtype"
     },
     {
+      "id": "jeffby8.focus-finger"
+    },
+    {
+      "id": "jeffby8.keycaps"
+    },
+    {
+      "id": "jeffby8.scroll-arrows"
+    },
+    {
       "id": "jeffby8.window-titles"
+    },
+    {
+      "id": "jeffby8.font-panel"
     }
   ]
 }
