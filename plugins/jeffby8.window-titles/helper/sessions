@@ -172,6 +172,19 @@ case "${1:-list}" in
         [[ -z $id ]] || echo "$pid $id"
       done
     )
+    # What was last asked of it, and what it last answered: the newest of
+    # its messages that has words in it, the ones that only call a tool
+    # passed over.
+    words() {
+      local file
+      file=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null)
+      last=""; reply=""; title=""
+      [[ -n $file ]] || return 0
+      last=$(tac "$file" | grep -a -m 1 '"type":"last-prompt"' | jq -r '.lastPrompt // empty' 2>/dev/null || true)
+      reply=$(tac "$file" | grep -a -m 15 '"type":"assistant"' \
+        | jq -rs '[ .[] | [ .message.content[]? | select(.type == "text") | .text ] | join("\n") | select(. != "") ] | first // ""' 2>/dev/null || true)
+      title=$(tac "$file" | grep -a -m 1 '"type":"ai-title"' | jq -r '.aiTitle // empty' 2>/dev/null || true)
+    }
     panes=$(tm list-panes -a -F '#{pane_pid} #{session_name}' || true)
     clients=$(tm list-clients -F '#{client_pid} #{session_name}' || true)
     open=$(
@@ -181,19 +194,6 @@ case "${1:-list}" in
           | "\($front.pid) \($parked // $front.id)"' <<<"$live"
         [[ -z $attached ]] || echo "$attached"
       } | while read -r pid id; do
-        # What was last asked of it, and what it last answered: the newest of
-        # its messages that has words in it, the ones that only call a tool
-        # passed over.
-        words() {
-          local file
-          file=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null)
-          last=""; reply=""; title=""
-          [[ -n $file ]] || return 0
-          last=$(tac "$file" | grep -a -m 1 '"type":"last-prompt"' | jq -r '.lastPrompt // empty' 2>/dev/null || true)
-          reply=$(tac "$file" | grep -a -m 15 '"type":"assistant"' \
-            | jq -rs '[ .[] | [ .message.content[]? | select(.type == "text") | .text ] | join("\n") | select(. != "") ] | first // ""' 2>/dev/null || true)
-          title=$(tac "$file" | grep -a -m 1 '"type":"ai-title"' | jq -r '.aiTitle // empty' 2>/dev/null || true)
-        }
         # One in tmux descends from the tmux server, not from a window: it is
         # in the window of whatever is attached to its tmux session.
         parent=$pid
@@ -260,6 +260,16 @@ case "${1:-list}" in
         fi
         [[ -n $title ]] || continue
         cwd=$(grep -a -m 1 -o '"cwd":"[^"]*"' "$file" | head -n 1 | sed 's/^"cwd":"//; s/"$//' || true)
+        # One still running in the background, its window gone: it is listed
+        # as alive, with what it last said, and going to it opens a window.
+        if jq -e --arg id "$id" 'any(.[]; .kind == "bg" and .id == $id)' <<<"$live" >/dev/null; then
+          shown=$title
+          words
+          jq -nc --arg id "$id" --arg title "${shown:0:80}" --arg cwd "${cwd:-$HOME}" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" \
+            --arg status "$(jq -r --arg id "$id" 'first(.[] | select(.kind == "bg" and .id == $id) | .status) // ""' <<<"$live")" \
+            '{ id: $id, alive: true, tmux: "", pane: "", status: $status, title: $title, cwd: $cwd, ago: 0, last: $last, reply: $reply }'
+          continue
+        fi
         jq -nc --arg id "$id" --arg title "${title:0:80}" --arg cwd "${cwd:-$HOME}" --argjson ago "$((now - ${stamp%.*}))" \
           '{ id: $id, title: $title, cwd: $cwd, ago: $ago }'
       done <<<"$recent" | head -n "$MOST" | jq -sc '.'
