@@ -94,6 +94,30 @@ def owner(pid):
         return -1
 
 
+def note_peak(degrees, alerting):
+    """Keeps today's highest temperature and how many times the light went
+    red, for the page coolant.sh shows."""
+    path = os.path.join(RUNTIME, "today.json")
+    today = time.strftime("%Y-%m-%d")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            kept = json.load(handle)
+    except (OSError, ValueError):
+        kept = {}
+    if kept.get("date") != today:
+        kept = {"date": today, "max": None, "maxAt": "", "alerts": 0}
+    changed = False
+    if degrees is not None and (kept["max"] is None or degrees > kept["max"]):
+        kept["max"], kept["maxAt"], changed = round(degrees), time.strftime("%H:%M"), True
+    if alerting:
+        kept["alerts"], changed = kept.get("alerts", 0) + 1, True
+    if changed:
+        os.makedirs(RUNTIME, exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as handle:
+            json.dump(kept, handle)
+        os.replace(path + ".tmp", path)
+
+
 def publish(alert):
     os.makedirs(RUNTIME, exist_ok=True)
     target = os.path.join(RUNTIME, "alert.json")
@@ -144,6 +168,8 @@ def main():
         # The bar shows the temperature all the time, so a change of a degree
         # is a change worth a line too.
         shown = {key: alert.get(key) for key in ("level", "key", "action", "temp", "limit")}
+        began = alert["level"] != "ok" and (last is None or last.get("level") == "ok")
+        note_peak(degrees, began)
         if shown != last:
             last = shown
             publish(alert)
