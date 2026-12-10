@@ -11,9 +11,9 @@ import qs.Commons as Commons
 // thing to say, as in the session itself.
 //
 // The keyboard stays in that line. Up and Down choose a session. Enter sends
-// what is typed, or with nothing typed goes to the session, or opens a closed
-// one again. Ctrl + R names the session, Ctrl + X closes its window, Page Up
-// and Page Down move through the answer, Escape leaves.
+// what is typed, or with nothing typed goes to the session. Ctrl + K brings
+// up the rest: naming the session, closing its window, and showing the
+// sessions closed lately, which Enter opens again. Escape leaves.
 PanelWindow {
   id: panel
 
@@ -21,8 +21,8 @@ PanelWindow {
   // { closed, address, id, title, named, where, last, reply, busy, done, hue }
   property var sessions: []
   property int chosen: 0
-  // Hidden for a moment while something said is put into a session's window,
-  // which has to hold the keyboard to take it.
+  // The keyboard is let go for a moment while something said is put into a
+  // session's window, which has to hold it to take the paste.
   property bool yielding: false
 
   signal picked(var session)
@@ -31,7 +31,17 @@ PanelWindow {
   signal said(var session, string text)
   signal closeAsked(var session)
 
-  readonly property var session: sessions.length > chosen && chosen >= 0 ? sessions[chosen] : null
+  // The closed ones are left out until asked for, unless nothing is open.
+  property bool withClosed: false
+  readonly property var shown: {
+    var open = sessions.filter(function(one) { return !one.closed })
+    return withClosed || open.length === 0 ? sessions : open
+  }
+  readonly property int closedCount: sessions.length - sessions.filter(function(one) { return !one.closed }).length
+  readonly property int at: shown.length ? Math.min(Math.max(chosen, 0), shown.length - 1) : -1
+  readonly property var session: at >= 0 ? shown[at] : null
+  // Ctrl + K was pressed: the next key is one of the rarer things to do.
+  property bool more: false
   readonly property color tint: !session || session.closed ? Util.alpha(Commons.Color.foreground, 0.62) : Qt.hsla(session.hue, 0.7, 0.66, 1)
 
   // The line is taking a name for the session rather than something to say.
@@ -65,13 +75,13 @@ PanelWindow {
     return asked !== "" && text.replace(/\s+/g, " ").indexOf(asked.slice(0, 40)) === 0 ? "" : text
   }
 
-  readonly property int rowHeight: Style.font.body + Style.font.caption * 2 + Style.space(28)
-  readonly property int listWidth: Style.space(400)
+  readonly property int rowHeight: Style.font.body + Style.space(22)
+  readonly property int listWidth: Style.space(300)
 
   function choose(step) {
-    var count = sessions.length
+    var count = shown.length
     if (!count) return
-    chosen = (chosen + step + count) % count
+    chosen = (at + step + count) % count
     sure = ""
     naming = false
     field.text = ""
@@ -98,14 +108,13 @@ PanelWindow {
     }
   }
 
-  color: "transparent"
+  // The desktop is dimmed behind, which also hides the windows there
+  // changing places for a moment when something is said.
+  color: Qt.rgba(0, 0, 0, 0.55)
   anchors { top: true; bottom: true; left: true; right: true }
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
-  WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-  // Out of the way altogether meanwhile: a layer that is on show keeps the
-  // keyboard, and what is pasted for the session lands back in this line.
-  visible: !panel.yielding
+  WlrLayershell.keyboardFocus: panel.yielding ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
   WlrLayershell.namespace: "window-titles-sessions"
 
   onYieldingChanged: if (!yielding) { field.text = ""; field.forceActiveFocus() }
@@ -146,8 +155,8 @@ PanelWindow {
       height: hint.y - y - Style.space(10)
       clip: true
       boundsBehavior: Flickable.StopAtBounds
-      model: panel.sessions
-      currentIndex: panel.chosen
+      model: panel.shown
+      currentIndex: panel.at
       highlightFollowsCurrentItem: true
       highlightMoveDuration: 0
       highlight: Item {}
@@ -160,7 +169,7 @@ PanelWindow {
 
         // A closed session has no window, and so no colour.
         readonly property color tint: modelData.closed ? Util.alpha(Commons.Color.foreground, 0.62) : Qt.hsla(modelData.hue, 0.7, 0.66, 1)
-        readonly property bool here: index === panel.chosen
+        readonly property bool here: index === panel.at
 
         width: list.width
         height: panel.rowHeight
@@ -168,7 +177,7 @@ PanelWindow {
 
         MouseArea {
           anchors.fill: parent
-          onClicked: { panel.chosen = row.index; field.forceActiveFocus() }
+          onClicked: { panel.chosen = row.index; panel.sure = ""; field.forceActiveFocus() }
           onDoubleClicked: panel.picked(row.modelData)
         }
 
@@ -186,7 +195,7 @@ PanelWindow {
           id: name
           textFormat: Text.PlainText
           x: Style.space(22)
-          y: Style.space(9)
+          anchors.verticalCenter: parent.verticalCenter
           width: parent.width - x - state.width - Style.space(22)
           text: row.modelData.title
           elide: Text.ElideRight
@@ -197,41 +206,12 @@ PanelWindow {
           font.bold: row.here
         }
 
-        Text {
-          id: place
-          textFormat: Text.PlainText
-          x: name.x
-          y: name.y + name.height + Style.space(3)
-          width: parent.width - x - Style.space(10)
-          text: row.modelData.where
-          elide: Text.ElideRight
-          maximumLineCount: 1
-          color: Util.alpha(Commons.Color.foreground, 0.6)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-        }
-
-        // What was last asked of it.
-        Text {
-          textFormat: Text.PlainText
-          x: name.x
-          y: place.y + place.height + Style.space(3)
-          width: parent.width - x - Style.space(10)
-          visible: text !== ""
-          text: row.modelData.last ? "› " + row.modelData.last : ""
-          elide: Text.ElideRight
-          maximumLineCount: 1
-          color: Util.alpha(Commons.Color.foreground, 0.42)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-        }
-
         // At work, finished unwatched, waiting, or closed.
         Rectangle {
           id: state
           anchors.right: parent.right
           anchors.rightMargin: Style.space(10)
-          y: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
           width: stateText.width + Style.space(14)
           height: stateText.height + Style.space(6)
           radius: height / 2
@@ -265,7 +245,7 @@ PanelWindow {
       Text {
         id: talkTitle
         textFormat: Text.PlainText
-        width: parent.width
+        width: parent.width - talkPlace.width - Style.space(12)
         text: panel.session ? panel.session.title : ""
         elide: Text.ElideRight
         maximumLineCount: 1
@@ -273,6 +253,17 @@ PanelWindow {
         font.family: Style.font.family
         font.pixelSize: Style.font.subtitle
         font.bold: true
+      }
+
+      Text {
+        id: talkPlace
+        textFormat: Text.PlainText
+        anchors.right: parent.right
+        anchors.baseline: talkTitle.baseline
+        text: panel.session ? panel.session.where : ""
+        color: Util.alpha(Commons.Color.foreground, 0.5)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
       }
 
       Rectangle {
@@ -404,7 +395,7 @@ PanelWindow {
           text: !panel.session ? ""
             : panel.naming ? "給這個對話取個名字，留空就用回 Claude 取的"
             : panel.session.closed ? "Enter 把它接回來"
-            : panel.sure !== "" ? "還在跑，再按一次 Ctrl + X 才關"
+            : panel.sure !== "" ? "還在跑，再按一次 Ctrl + K、X 才關"
             : "跟它說…　留空按 Enter 前往"
           color: Util.alpha(Commons.Color.foreground, 0.38)
           font.family: Style.font.family
@@ -428,7 +419,23 @@ PanelWindow {
           Keys.onPressed: function(event) {
             var control = (event.modifiers & Qt.ControlModifier) !== 0
             var handled = true
-            if (event.key === Qt.Key_Escape) {
+            if (panel.more) {
+              // One of the rarer things, by its letter; any other key backs out.
+              panel.more = false
+              if (event.key === Qt.Key_R && panel.session) {
+                panel.naming = true
+                field.text = panel.session.named ? panel.session.title : ""
+              } else if (event.key === Qt.Key_X && panel.session && !panel.session.closed) {
+                if (panel.session.busy && panel.sure !== panel.session.address) {
+                  panel.sure = panel.session.address
+                } else {
+                  panel.sure = ""
+                  panel.closeAsked(panel.session)
+                }
+              } else if (event.key === Qt.Key_H) {
+                panel.withClosed = !panel.withClosed
+              }
+            } else if (event.key === Qt.Key_Escape) {
               if (panel.naming) { panel.naming = false; field.text = "" }
               else if (field.text !== "") field.text = ""
               else panel.dismissed()
@@ -442,16 +449,8 @@ PanelWindow {
               view.page(-1)
             } else if (event.key === Qt.Key_PageDown) {
               view.page(1)
-            } else if (control && event.key === Qt.Key_R && panel.session) {
-              panel.naming = true
-              field.text = panel.session.named ? panel.session.title : ""
-            } else if (control && event.key === Qt.Key_X && panel.session && !panel.session.closed) {
-              if (panel.session.busy && panel.sure !== panel.session.address) {
-                panel.sure = panel.session.address
-              } else {
-                panel.sure = ""
-                panel.closeAsked(panel.session)
-              }
+            } else if (control && event.key === Qt.Key_K) {
+              panel.more = true
             } else {
               handled = false
             }
@@ -466,8 +465,10 @@ PanelWindow {
       textFormat: Text.PlainText
       x: Style.space(20)
       y: parent.height - height - Style.space(12)
-      text: "↑↓ 選對話　打字後 Enter 送出　留空 Enter 前往，已關閉的會重開　Ctrl+R 改名　Ctrl+X 關掉視窗　PgUp PgDn 翻回覆　Esc 離開"
-      color: Util.alpha(Commons.Color.foreground, 0.45)
+      text: panel.more
+        ? "R 改名　　X 關掉這個視窗　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　其他鍵返回"
+        : "↑↓ 選　　Enter 送出，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
+      color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
     }

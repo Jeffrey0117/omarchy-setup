@@ -89,12 +89,18 @@ case "${1:-list}" in
     had=0
     wl-paste -n >"$held" 2>/dev/null && had=1
     printf '%s' "$text" | wl-copy
+    # Without animations while the focus is away, so the windows behind do
+    # not slide there and back.
+    animated=$(hyprctl getoption animations:enabled 2>/dev/null | awk '/bool/ { print $2; exit }')
+    animate() { hyprctl dispatch "function() hl.config({ animations = { enabled = $1 } }) end" >/dev/null 2>&1 || true; }
+    [[ $animated != true ]] || animate false
+    trap '[[ $animated != true ]] || animate true' EXIT
     hyprctl dispatch "hl.dsp.focus({ window = \"address:$address\" })" >/dev/null
-    sleep 0.15
+    sleep 0.12
     press SHIFT Insert
-    sleep 0.3
+    sleep 0.25
     press "" Return
-    sleep 0.08
+    sleep 0.06
     if [[ $back_workspace =~ ^[0-9]+$ ]]; then
       hyprctl dispatch "hl.dsp.focus({ workspace = \"$back_workspace\" })" >/dev/null
     fi

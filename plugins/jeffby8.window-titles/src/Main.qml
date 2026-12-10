@@ -430,8 +430,8 @@ Item {
   }
 
   // Says something to an open session, as if typed in its window and Enter
-  // pressed. The list is hidden meanwhile and comes back after: the helper
-  // needs the session's window to hold the keyboard for a moment.
+  // pressed. The list stays up but lets go of the keyboard meanwhile: the
+  // helper needs the session's window to hold it for a moment.
   property var toSay: null
   property bool yielding: false
   function say(session, text) {
@@ -442,17 +442,24 @@ Item {
   }
   Timer {
     id: sayNow
-    interval: 300
+    interval: 120
     onTriggered: {
-      if (!root.toSay) return
-      Quickshell.execDetached([root.helper, "send", root.toSay.address, root.toSay.text])
+      if (!root.toSay || sender.running) return
+      sender.command = [root.helper, "send", root.toSay.address, root.toSay.text]
       root.toSay = null
+      sender.running = true
       saidIt.restart()
     }
   }
-  // The helper is done in about a second: the keyboard comes back to the list,
-  // and the session is read again for what it makes of it.
-  Timer { id: saidIt; interval: 1400; onTriggered: { root.yielding = false; root.readKnown() } }
+  // The keyboard comes back to the list as soon as the helper is done, and
+  // the session is read again for what it makes of what was said.
+  Process {
+    id: sender
+    onExited: { saidIt.stop(); root.yielding = false; readAfterSaid.restart() }
+  }
+  // Should the helper hang.
+  Timer { id: saidIt; interval: 4000; onTriggered: root.yielding = false }
+  Timer { id: readAfterSaid; interval: 700; onTriggered: root.readKnown() }
 
   // Closes an open session's window. The session is saved as it goes, and
   // turns up among the closed ones.
