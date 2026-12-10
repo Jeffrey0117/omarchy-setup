@@ -42,7 +42,7 @@ PanelWindow {
   readonly property var session: at >= 0 ? shown[at] : null
   // Ctrl + K was pressed: the next key is one of the rarer things to do.
   property bool more: false
-  readonly property color tint: !session || session.closed ? Util.alpha(Commons.Color.foreground, 0.62) : Qt.hsla(session.hue, 0.7, 0.66, 1)
+  readonly property color tint: !session || session.closed || session.kept ? Util.alpha(Commons.Color.foreground, 0.62) : Qt.hsla(session.hue, 0.7, 0.66, 1)
 
   // The line is taking a name for the session rather than something to say.
   property bool naming: false
@@ -59,7 +59,7 @@ PanelWindow {
     for (var key in sent) next[key] = sent[key]
     for (var i = 0; i < sessions.length; i++) {
       var one = sessions[i]
-      if (!one.closed && one.busy && next[one.address] !== undefined) { delete next[one.address]; changed = true }
+      if (!one.closed && one.busy && next[one.address || one.id] !== undefined) { delete next[one.address || one.id]; changed = true }
     }
     if (changed) sent = next
   }
@@ -69,7 +69,7 @@ PanelWindow {
   readonly property bool lost: waiting !== "" && now - sentAt > 20000
   readonly property string waiting: {
     if (!session || session.closed) return ""
-    var text = sent[session.address] || ""
+    var text = sent[session.address || session.id] || ""
     if (!text) return ""
     var asked = String(session.last || "")
     return asked !== "" && text.replace(/\s+/g, " ").indexOf(asked.slice(0, 40)) === 0 ? "" : text
@@ -99,7 +99,7 @@ PanelWindow {
     } else {
       var next = {}
       for (var key in sent) next[key] = sent[key]
-      next[session.address] = text
+      next[session.address || session.id] = text
       sent = next
       sentAt = Date.now()
       now = sentAt
@@ -168,7 +168,7 @@ PanelWindow {
         required property int index
 
         // A closed session has no window, and so no colour.
-        readonly property color tint: modelData.closed ? Util.alpha(Commons.Color.foreground, 0.62) : Qt.hsla(modelData.hue, 0.7, 0.66, 1)
+        readonly property color tint: modelData.closed || modelData.kept ? Util.alpha(Commons.Color.foreground, 0.62) : Qt.hsla(modelData.hue, 0.7, 0.66, 1)
         readonly property bool here: index === panel.at
 
         width: list.width
@@ -224,7 +224,7 @@ PanelWindow {
             id: stateText
             textFormat: Text.PlainText
             anchors.centerIn: parent
-            text: row.modelData.closed ? "已關閉" : row.modelData.busy ? "● 在跑" : row.modelData.done ? "✓ 回你了" : "閒著"
+            text: row.modelData.closed ? "已關閉" : row.modelData.busy ? "● 在跑" : row.modelData.done ? "✓ 回你了" : row.modelData.kept ? "背景閒著" : "閒著"
             color: state.loud ? Commons.Color.background : row.modelData.busy ? row.tint : Util.alpha(Commons.Color.foreground, 0.4)
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
@@ -404,6 +404,7 @@ PanelWindow {
           text: !panel.session ? ""
             : panel.naming ? "給這個對話取個名字，留空就用回 Claude 取的"
             : panel.session.closed ? "Enter 把它接回來"
+            : panel.session.kept ? "跟它說…　留空按 Enter 開一個視窗看它"
             : panel.sure !== "" ? "還在跑，再按一次 Ctrl + K、X 才關"
             : "跟它說…　留空按 Enter 前往"
           color: Util.alpha(Commons.Color.foreground, 0.38)
@@ -435,8 +436,8 @@ PanelWindow {
                 panel.naming = true
                 field.text = panel.session.named ? panel.session.title : ""
               } else if (event.key === Qt.Key_X && panel.session && !panel.session.closed) {
-                if (panel.session.busy && panel.sure !== panel.session.address) {
-                  panel.sure = panel.session.address
+                if (panel.session.busy && panel.sure !== (panel.session.address || panel.session.id)) {
+                  panel.sure = panel.session.address || panel.session.id
                 } else {
                   panel.sure = ""
                   panel.closeAsked(panel.session)

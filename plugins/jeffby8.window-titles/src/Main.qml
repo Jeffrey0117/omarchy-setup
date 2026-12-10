@@ -359,6 +359,11 @@ Item {
     if (entry.age > 0) text += "  ·  開了 " + root.agoText(entry.age).replace(" 前", "").replace("前", "")
     return text
   }
+  // The tmux session a window's session is kept in, if it is.
+  function tmuxOf(address) {
+    var entry = root.entryOf(address)
+    return entry && entry.tmux ? String(entry.tmux) : ""
+  }
   function replyOf(address) {
     var entry = root.entryOf(address)
     return entry && entry.reply ? String(entry.reply) : ""
@@ -399,6 +404,7 @@ Item {
         where: "工作區 " + workspace + root.detailOf(address),
         last: root.lastOf(address),
         reply: root.replyOf(address),
+        tmux: root.tmuxOf(address),
         workspace: workspace,
         busy: busy,
         done: !!root.finished[address],
@@ -411,6 +417,29 @@ Item {
     for (var c = 0; c < closed.length; c++) {
       var past = closed[c]
       var folder = root.shortFolder(past.cwd)
+      // One kept in tmux whose window has gone is still running: it is said
+      // things to all the same, and going to it opens a window on it.
+      if (past.alive) {
+        var pane = String(past.pane || "")
+        found.push({
+          closed: false,
+          kept: true,
+          address: "",
+          tmux: String(past.tmux || ""),
+          id: past.id,
+          cwd: String(past.cwd || ""),
+          title: past.name || past.title,
+          named: !!past.name,
+          where: folder + "  ·  沒有視窗，在背景",
+          last: String(past.last || ""),
+          reply: String(past.reply || ""),
+          busy: TitlesModel.isBusy(pane),
+          done: false,
+          hue: 0,
+          focused: false
+        })
+        continue
+      }
       found.push({
         closed: true,
         address: "",
@@ -435,8 +464,15 @@ Item {
   property var toSay: null
   property bool yielding: false
   function say(session, text) {
-    if (session.closed || !/^(0x)?[0-9a-fA-F]+$/.test(session.address) || !text) return
-    root.toSay = { address: session.address.indexOf("0x") === 0 ? session.address : "0x" + session.address, text: text }
+    if (session.closed || !text) return
+    // One in tmux is handed the text there, and the list keeps the keyboard.
+    if (session.tmux) {
+      root.toSay = { address: "-", text: text, tmux: session.tmux }
+      sayNow.restart()
+      return
+    }
+    if (!/^(0x)?[0-9a-fA-F]+$/.test(session.address)) return
+    root.toSay = { address: session.address.indexOf("0x") === 0 ? session.address : "0x" + session.address, text: text, tmux: "" }
     root.yielding = true
     sayNow.restart()
   }
@@ -445,7 +481,7 @@ Item {
     interval: 120
     onTriggered: {
       if (!root.toSay || sender.running) return
-      sender.command = [root.helper, "send", root.toSay.address, root.toSay.text]
+      sender.command = [root.helper, "send", root.toSay.address, root.toSay.text, root.toSay.tmux || ""]
       root.toSay = null
       sender.running = true
       saidIt.restart()
@@ -464,6 +500,11 @@ Item {
   // Closes an open session's window. The session is saved as it goes, and
   // turns up among the closed ones.
   function closeSession(session) {
+    if (session.kept && session.tmux) {
+      Quickshell.execDetached([root.helper, "end", session.tmux])
+      afterClose.restart()
+      return
+    }
     if (session.closed || !/^(0x)?[0-9a-fA-F]+$/.test(session.address)) return
     var target = session.address.indexOf("0x") === 0 ? session.address : "0x" + session.address
     Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.window.close({ window = 'address:" + target + "' })"])
@@ -474,9 +515,9 @@ Item {
   // Goes to an open session's window, or opens a closed one again in a
   // terminal of its own.
   function goToSession(session) {
-    if (session.closed) {
+    if (session.closed || session.kept) {
       root.sessionsShown = false
-      Quickshell.execDetached([root.helper, "resume", session.id, session.cwd])
+      Quickshell.execDetached([root.helper, "resume", session.id, session.cwd, session.tmux || ""])
       return
     }
     root.goTo(session.address)
@@ -561,7 +602,7 @@ Item {
     // For trying a name without the keyboard: address, then the name.
     function rename(address: string, name: string): string { root.rename({ address: address, id: root.sessionOf(address) }, name); return "ok" }
     // For trying it without the keyboard: a window's address, then the text.
-    function say(address: string, text: string): string { root.say({ closed: false, address: address }, text); return "ok" }
+    function say(address: string, text: string): string { root.say({ closed: false, address: address, tmux: root.tmuxOf(address) }, text); return "ok" }
     function known(): string { return JSON.stringify(root.known) }
     function sessionsState(): string { return JSON.stringify(root.readSessions()) }
     function recordsState(): string { return JSON.stringify(root.recordStates) }

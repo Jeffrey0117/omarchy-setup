@@ -1,0 +1,19 @@
+#!/bin/bash
+
+# Claude Code in a tmux session of its own, on a tmux server kept for these:
+# the terminal window is only a view of it. Closing the window leaves the
+# session running, and the sessions list (Super + U) can say things to it
+# without going there, and open a window on it again.
+#
+#   ct [arguments for claude]
+#
+# Inside one of these already, it is plain claude.
+
+set -euo pipefail
+
+if [[ -n ${TMUX:-} ]]; then
+  exec claude "$@"
+fi
+
+conf="$(dirname "$(readlink -f "$0")")/../tmux/claude.conf"
+exec tmux -L claude -f "$conf" new-session -s "c$(date +%m%d-%H%M%S)" -c "$PWD" claude "$@"

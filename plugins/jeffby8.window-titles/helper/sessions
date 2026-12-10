@@ -8,7 +8,13 @@
 #                                    closed: [ { id, title, name, cwd, ago } ] }
 #   sessions name <id> <name>   Keep a name for a session; empty forgets it
 #   sessions resume <id> <cwd>  Open a terminal there with the session resumed
-#   sessions send <address> <text>  Say something to the session in a window
+#   sessions send <address> <text> [tmux]  Say something to the session in a window
+#   sessions end <tmux>         End a session kept in tmux that has no window
+#
+# A session started with `ct` runs in tmux, on a server of its own: closing
+# its window leaves it running (it is listed among the closed ones, marked
+# alive), it is said things to through tmux with no window taking the
+# keyboard, and opening it again attaches a new window to it.
 #
 # A session sent to the background goes on under a new id, forked from the
 # one its window started with, and the window's own record only points at it
@@ -22,6 +28,12 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-setup"
 NAMES="$STATE_DIR/session-names.json"
 # How many closed sessions the list offers, newest first.
 MOST=25
+
+tm() { tmux -L claude "$@" 2>/dev/null; }
+SAFE='^[A-Za-z0-9_.-]+$'
+# A process's parent. From status, not stat: a name with a space in it, such
+# as "tmux: client", shifts the fields of stat.
+up() { awk '/^PPid:/ { print $2 }' "/proc/$1/status" 2>/dev/null || true; }
 
 names() {
   if [[ -s $NAMES ]] && jq -e 'type == "object"' "$NAMES" >/dev/null 2>&1; then
@@ -44,8 +56,13 @@ case "${1:-list}" in
   resume)
     id=${2:-}
     cwd=${3:-$HOME}
+    kept=${4:-}
     [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1
     [[ -d $cwd ]] || cwd=$HOME
+    # One still running in tmux only wants a window.
+    if [[ $kept =~ $SAFE ]] && tm has-session -t "=$kept"; then
+      exec setsid -f omarchy-launch-terminal --dir="$cwd" -- tmux -L claude attach -t "=$kept"
+    fi
     # A session still running in the background is attached to, not resumed:
     # resuming would start a second copy from what it last saved.
     job=""
@@ -63,7 +80,7 @@ case "${1:-list}" in
     if [[ -n $job ]]; then
       exec setsid -f omarchy-launch-terminal --dir="$cwd" -- bash -ic "claude attach $job; exec bash"
     fi
-    exec setsid -f omarchy-launch-terminal --dir="$cwd" -- bash -ic "claude --resume $id; exec bash"
+    exec setsid -f omarchy-launch-terminal --dir="$cwd" -- bash -ic "ct --resume $id; exec bash"
     ;;
 
   send)
@@ -74,7 +91,18 @@ case "${1:-list}" in
     # than typed, so the input method has no say in it.
     address=${2:-}
     text=${3:-}
-    [[ $address =~ ^0x[0-9a-f]+$ && -n $text ]] || exit 1
+    kept=${4:-}
+    [[ -n $text ]] || exit 1
+    # One in tmux is handed the text there: nothing takes the keyboard, and
+    # the clipboard is left alone.
+    if [[ $kept =~ $SAFE ]]; then
+      printf '%s' "$text" | tm load-buffer -b said -
+      tm paste-buffer -d -p -b said -t "=$kept:"
+      sleep 0.25
+      tm send-keys -t "=$kept:" Enter
+      exit 0
+    fi
+    [[ $address =~ ^0x[0-9a-f]+$ ]] || exit 1
     key() {
       hyprctl dispatch "hl.dsp.send_key_state({ mods = \"$1\", key = \"$2\", state = \"$3\", window = \"address:$address\" })" >/dev/null
     }
@@ -115,6 +143,12 @@ case "${1:-list}" in
     rm -f "$held"
     ;;
 
+  end)
+    kept=${2:-}
+    [[ $kept =~ $SAFE ]] || exit 1
+    tm kill-session -t "=$kept"
+    ;;
+
   list)
     # The sessions running now: whose process is alive.
     live=$(
@@ -138,6 +172,8 @@ case "${1:-list}" in
         [[ -z $id ]] || echo "$pid $id"
       done
     )
+    panes=$(tm list-panes -a -F '#{pane_pid} #{session_name}' || true)
+    clients=$(tm list-clients -F '#{client_pid} #{session_name}' || true)
     open=$(
       {
         jq -r '. as $all | .[] | select(.kind == "interactive") | . as $front
@@ -145,27 +181,49 @@ case "${1:-list}" in
           | "\($front.pid) \($parked // $front.id)"' <<<"$live"
         [[ -z $attached ]] || echo "$attached"
       } | while read -r pid id; do
+        # What was last asked of it, and what it last answered: the newest of
+        # its messages that has words in it, the ones that only call a tool
+        # passed over.
+        words() {
+          local file
+          file=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null)
+          last=""; reply=""; title=""
+          [[ -n $file ]] || return 0
+          last=$(tac "$file" | grep -a -m 1 '"type":"last-prompt"' | jq -r '.lastPrompt // empty' 2>/dev/null || true)
+          reply=$(tac "$file" | grep -a -m 15 '"type":"assistant"' \
+            | jq -rs '[ .[] | [ .message.content[]? | select(.type == "text") | .text ] | join("\n") | select(. != "") ] | first // ""' 2>/dev/null || true)
+          title=$(tac "$file" | grep -a -m 1 '"type":"ai-title"' | jq -r '.aiTitle // empty' 2>/dev/null || true)
+        }
+        # One in tmux descends from the tmux server, not from a window: it is
+        # in the window of whatever is attached to its tmux session.
         parent=$pid
+        kept=""
+        for _ in 1 2 3 4; do
+          kept=$(awk -v pid="$parent" '$1 == pid { print $2; exit }' <<<"$panes")
+          [[ -z $kept ]] || break
+          parent=$(up "$parent")
+          [[ -n $parent && $parent -gt 1 ]] || break
+        done
+        parent=$pid
+        if [[ -n $kept ]]; then
+          parent=$(awk -v name="$kept" '$2 == name { print $1; exit }' <<<"$clients")
+          if [[ -z $parent ]]; then
+            # Nothing attached: alive, with no window.
+            words
+            pane=$(tm display-message -p -t "=$kept:" '#{pane_title}' || true)
+            jq -nc --arg id "$id" --arg kept "$kept" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg title "${title:0:80}" --arg pane "$pane" \
+              '{ ("kept:" + $kept): { id: $id, tmux: $kept, last: $last, reply: $reply, title: $title, pane: $pane } }'
+            continue
+          fi
+        fi
         for _ in 1 2 3 4 5 6 7 8; do
-          parent=$(awk '{ print $4 }' "/proc/$parent/stat" 2>/dev/null || true)
+          parent=$(up "$parent")
           [[ -n $parent && $parent -gt 1 ]] || break
           address=$(jq -r --argjson pid "$parent" 'first(.[] | select(.pid == $pid) | .address) // empty' <<<"$windows")
           if [[ -n $address ]]; then
-            # What was last asked of it, from the end of its file.
-            file=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null)
-            last=""
-            if [[ -n $file ]]; then
-              last=$(tac "$file" | grep -a -m 1 '"type":"last-prompt"' | jq -r '.lastPrompt // empty' 2>/dev/null || true)
-            fi
-            # And what it last answered: the newest of its messages that has
-            # words in it, the ones that only call a tool passed over.
-            reply=""
-            if [[ -n $file ]]; then
-              reply=$(tac "$file" | grep -a -m 15 '"type":"assistant"' \
-                | jq -rs '[ .[] | [ .message.content[]? | select(.type == "text") | .text ] | join("\n") | select(. != "") ] | first // ""' 2>/dev/null || true)
-            fi
-            jq -nc --arg address "$address" --arg id "$id" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" \
-              '{ ($address): { id: $id, last: $last, reply: $reply } }'
+            words
+            jq -nc --arg address "$address" --arg id "$id" --arg kept "$kept" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" \
+              '{ ($address): { id: $id, tmux: $kept, last: $last, reply: $reply } }'
             break
           fi
         done
@@ -213,12 +271,17 @@ case "${1:-list}" in
     # so `record` is the file Claude Code keeps that in.
     jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" --argjson live "$live" --argjson now "$now" --arg dir "$CLAUDE_DIR" '
       {
-        open: ($open | with_entries(.value as $session | ($live | map(select(.id == $session.id)) | first) as $running
-          | .value = { id: $session.id, last: $session.last, reply: ($session.reply // ""),
+        open: ($open | with_entries(select(.key | startswith("0x"))) | with_entries(.value as $session | ($live | map(select(.id == $session.id)) | first) as $running
+          | .value = { id: $session.id, last: $session.last, reply: ($session.reply // ""), tmux: ($session.tmux // ""),
                        name: ($names[$session.id] // (if $running.kind == "bg" then ($running.title // "") else "" end)),
                        record: (if $running.kind == "bg" then "\($dir)/sessions/\($running.pid).json" else "" end),
                        cwd: ($running.cwd // ""), age: ($now - ($running.started // $now)) })),
-        closed: ($closed | map(. + { name: ($names[.id] // "") }))
+        closed: ([ $open | to_entries[] | select(.key | startswith("kept:")) | .value as $session
+                   | ($live | map(select(.id == $session.id)) | first) as $running
+                   | { id: $session.id, alive: true, tmux: $session.tmux, pane: $session.pane, last: $session.last, reply: $session.reply,
+                       title: (if $session.title != "" then $session.title elif $session.last != "" then $session.last[0:80] else "Claude Code" end),
+                       cwd: ($running.cwd // ""), ago: 0, name: ($names[$session.id] // "") } ]
+                 + ($closed | map(. + { name: ($names[.id] // "") })))
       }'
     ;;
 
