@@ -334,6 +334,8 @@ Item {
   }
   function readKnown() { if (!lister.running) lister.running = true }
   Timer { id: readSoon; interval: 250; onTriggered: root.readKnown() }
+  // While the list is open it is kept up to date.
+  Timer { interval: 3000; running: root.sessionsShown; repeat: true; onTriggered: root.readKnown() }
   // A session started in a window is known a little after the window opens.
   Timer { interval: 20000; running: true; repeat: true; onTriggered: root.readKnown() }
 
