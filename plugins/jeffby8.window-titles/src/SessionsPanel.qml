@@ -206,28 +206,37 @@ PanelWindow {
           font.bold: row.here
         }
 
-        // At work, finished unwatched, waiting, or closed.
+        // Only the one that has answered and not been looked at stands out:
+        // that is the one wanting you. At work is a quiet dot that breathes,
+        // and one with nothing going on is dimmer still.
         Rectangle {
           id: state
+          readonly property bool loud: !row.modelData.closed && !row.modelData.busy && row.modelData.done
           anchors.right: parent.right
           anchors.rightMargin: Style.space(10)
           anchors.verticalCenter: parent.verticalCenter
-          width: stateText.width + Style.space(14)
+          width: stateText.width + (loud ? Style.space(14) : 0)
           height: stateText.height + Style.space(6)
           radius: height / 2
-          color: row.modelData.busy ? row.tint : "transparent"
-          border.width: 1
-          border.color: row.tint
+          color: loud ? row.tint : "transparent"
 
           Text {
             id: stateText
             textFormat: Text.PlainText
             anchors.centerIn: parent
-            text: row.modelData.closed ? "已關閉" : row.modelData.busy ? "在跑" : row.modelData.done ? "✓ 做完了" : "等你"
-            color: row.modelData.busy ? Commons.Color.background : row.tint
+            text: row.modelData.closed ? "已關閉" : row.modelData.busy ? "● 在跑" : row.modelData.done ? "✓ 回你了" : "閒著"
+            color: state.loud ? Commons.Color.background : row.modelData.busy ? row.tint : Util.alpha(Commons.Color.foreground, 0.4)
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
-            font.bold: row.modelData.busy || row.modelData.done
+            font.bold: state.loud
+
+            SequentialAnimation on opacity {
+              running: !!row.modelData.busy
+              loops: Animation.Infinite
+              alwaysRunToEnd: true
+              NumberAnimation { to: 0.35; duration: 800 }
+              NumberAnimation { to: 1; duration: 800 }
+            }
           }
         }
       }
@@ -356,7 +365,7 @@ PanelWindow {
           Text {
             visible: !!panel.session && !panel.session.closed
             textFormat: Text.PlainText
-            text: !panel.session ? "" : panel.lost ? "好像沒送到：它沒有收到這句，再送一次看看" : panel.waiting !== "" ? "送出中…" : panel.session.busy ? "● 在跑…" : panel.session.done ? "✓ 做完了" : "等你"
+            text: !panel.session ? "" : panel.lost ? "好像沒送到：它沒有收到這句，再送一次看看" : panel.waiting !== "" ? "送出中…" : panel.session.busy ? "● 在跑，做完會通知你" : panel.session.done ? "✓ 回你了，上面是它的回覆" : "閒著，可以交代事情"
             color: panel.tint
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
