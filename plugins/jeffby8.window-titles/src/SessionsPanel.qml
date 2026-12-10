@@ -44,6 +44,8 @@ PanelWindow {
     // The row chosen is known once the order just settled has been taken in.
     Qt.callLater(function() { if (field.text === "") recall(session) })
     field.forceActiveFocus()
+    unsettled = true
+    settled.restart()
     view.settle()
   }
   // The keyboard is let go for a moment while something said is put into a
@@ -326,6 +328,19 @@ PanelWindow {
     found.body = paragraphs.join("\n\n")
     return found
   }
+
+  // As text, so that an answer read again and found the same is not set
+  // again in the view, which would lay it out and lose what is marked.
+  readonly property string leadHtml: rich(pieces.lead, blend(Commons.Color.foreground, Commons.Color.foreground, 0))
+  readonly property string bodyHtml: rich(pieces.body, wordsColor)
+  readonly property string asksHtml: rich(pieces.asks, blend(tint, tint, 0))
+  // What is on show: whose answer, which answer, and whether something said
+  // since waits under it. As that changes the view goes to where it is read
+  // from; at no other time.
+  readonly property string showing: chosenKey + "\n" + stale + "\n" + (session ? String(session.reply || "") : "")
+  property bool unsettled: false
+  onShowingChanged: { unsettled = true; Qt.callLater(view.settle); settled.restart() }
+  Timer { id: settled; interval: 400; onTriggered: panel.unsettled = false }
 
   property string readingFamily: "Noto Sans CJK TC"
   property int readingSize: 14
@@ -810,7 +825,9 @@ PanelWindow {
         function page(direction) {
           contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), contentY + direction * height * 0.8))
         }
-        onContentHeightChanged: settle()
+        // Only as another answer comes on show, and while it is being laid
+        // out: where it has been scrolled to since is left alone.
+        onContentHeightChanged: if (panel.unsettled) settle()
 
         Column {
           id: words
@@ -862,7 +879,7 @@ PanelWindow {
             selectionColor: Util.alpha(panel.tint, 0.4)
             selectedTextColor: Commons.Color.foreground
             onSelectedTextChanged: panel.selected(this)
-            text: panel.rich(panel.pieces.lead, panel.blend(Commons.Color.foreground, Commons.Color.foreground, 0))
+            text: panel.leadHtml
             color: Commons.Color.foreground
             font.family: panel.readingFamily
             font.pixelSize: panel.readingSize
@@ -883,14 +900,14 @@ PanelWindow {
             textFormat: panel.session && !panel.session.closed && panel.session.reply ? TextEdit.RichText : TextEdit.PlainText
             text: !panel.session ? ""
               : panel.session.closed ? "這個對話已經關閉。按 Enter 把它接回來。"
-              : panel.session.reply ? panel.rich(panel.pieces.body, panel.wordsColor)
+              : panel.session.reply ? panel.bodyHtml
               : panel.session.draft ? (panel.launching ? "" : "新對話。在下面打第一句話，按 Enter 就在背景開始。")
               : panel.askedBelow !== "" || panel.session.busy ? ""
               : "還沒有回覆可以顯示。"
             color: panel.session && !panel.session.closed && panel.session.reply ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.5)
             font.family: panel.readingFamily
             font.pixelSize: panel.readingSize
-            onTextChanged: view.settle()
+            onTextChanged: if (panel.unsettled) view.settle()
           }
 
           // A question it ends on is waiting for an answer: in the session's
@@ -907,7 +924,7 @@ PanelWindow {
             selectionColor: Util.alpha(panel.tint, 0.4)
             selectedTextColor: Commons.Color.foreground
             onSelectedTextChanged: panel.selected(this)
-            text: panel.rich(panel.pieces.asks, panel.blend(panel.tint, panel.tint, 0))
+            text: panel.asksHtml
             color: panel.tint
             font.family: panel.readingFamily
             font.pixelSize: panel.readingSize
