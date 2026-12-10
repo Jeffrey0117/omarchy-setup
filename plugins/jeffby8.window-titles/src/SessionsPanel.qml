@@ -355,9 +355,39 @@ PanelWindow {
   readonly property int trayHeight: Style.font.caption + Style.space(16)
   readonly property int listWidth: Style.space(300)
 
+  // With several at work, two keys go round them without the list being
+  // looked through. Tab: to the next one that has finished and not been
+  // read, the longest waiting first; the one left counts as read. Shift +
+  // Tab: back to the one come from, and again to return, to go between two.
+  property string cameFrom: ""
+  function goTo(index) {
+    if (index < 0 || index === at) return
+    if (session) cameFrom = keyOf(session)
+    chosen = index
+    sure = ""
+    naming = false
+    field.text = ""
+  }
+  function nextFinished() {
+    if (starting) return
+    var to = -1
+    for (var i = 0; i < shown.length; i++) {
+      var one = shown[i]
+      if (i === at || one.closed || one.draft || !one.done || one.busy) continue
+      if (to < 0 || (one.doneAt || 0) < (shown[to].doneAt || 0)) to = i
+    }
+    if (to < 0) return
+    if (session && session.done && !session.busy) seen(session)
+    goTo(to)
+  }
+  function goBack() {
+    if (starting || cameFrom === "") return
+    for (var i = 0; i < shown.length; i++) if (keyOf(shown[i]) === cameFrom) { goTo(i); return }
+  }
   function choose(step) {
     var count = shown.length
     if (!count) return
+    if (session) cameFrom = keyOf(session)
     var to = (at + step + count) % count
     if (starting) { starting = false; to = Math.min(to, count - 2) }
     chosen = Math.max(0, to)
@@ -529,7 +559,7 @@ PanelWindow {
 
           MouseArea {
             anchors.fill: parent
-            onClicked: { panel.chosen = row.index; panel.sure = ""; field.forceActiveFocus() }
+            onClicked: { if (panel.session && row.index !== panel.at) panel.cameFrom = panel.keyOf(panel.session); panel.chosen = row.index; panel.sure = ""; field.forceActiveFocus() }
             onDoubleClicked: panel.picked(row.modelData)
           }
 
@@ -931,9 +961,13 @@ PanelWindow {
               else panel.dismissed()
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
               panel.enter()
-            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
+            } else if (event.key === Qt.Key_Tab) {
+              panel.nextFinished()
+            } else if (event.key === Qt.Key_Backtab) {
+              panel.goBack()
+            } else if (event.key === Qt.Key_Down) {
               panel.choose(1)
-            } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) {
+            } else if (event.key === Qt.Key_Up) {
               panel.choose(-1)
             } else if (event.key === Qt.Key_PageUp) {
               view.page(-1)
@@ -967,7 +1001,7 @@ PanelWindow {
       y: parent.height - height - Style.space(12)
       text: panel.more
         ? "R 改名　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　其他鍵返回"
-        : "↑↓ 看下一封　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
+        : "↑↓ 看下一封　　Tab 下個做完的　　Shift+Tab 回剛剛那個　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
       color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
