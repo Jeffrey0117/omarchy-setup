@@ -150,9 +150,9 @@ html.cc-app-on #cc-app { visibility: visible !important; }
   --cc-cell: 15px;
   grid-template-columns: repeat(auto-fill, minmax(calc(var(--cc-cell) * 9.5), 1fr));
   gap: 1px;
-  max-height: 52vh;
+  max-height: 40vh;
   overflow-y: auto;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   padding: 1px;
   scrollbar-width: thin;
 }
@@ -191,10 +191,28 @@ html.cc-app-on #cc-app { visibility: visible !important; }
 
 #cc-app .cc-body, #cc-app .cc-grid { scrollbar-color: #3b5273 transparent; }
 
-/* Under the grid: the meaning the pointer is on, then its examples side by side. */
-#cc-app .cc-def { margin: 0; padding: 0; background: transparent; }
-#cc-app .cc-meaning { margin-bottom: 8px; color: #e6edf5; font-size: 16px; line-height: 1.4; }
-#cc-app .cc-examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1px; padding: 1px; }
-#cc-app .cc-example { margin: 0; padding: 6px 10px; outline: 1px solid #3b5273; background: #132236; color: #d5e0ec; font-size: 14px; line-height: 1.4; }
-#cc-app .cc-example-zh { margin-top: 2px; color: #8fa5bd; font-size: 13px; }
+/* Below the grid, to read: the sense on show, its definitions and examples. */
+#cc-app .cc-tabs { flex: none; padding-bottom: 8px; }
+#cc-app .cc-tab { padding: 5px 12px; border-radius: 10px; font-size: 14px; }
+#cc-app .cc-def { margin-bottom: 10px; padding: 11px 16px; border-radius: 12px; background: #16263a; }
+#cc-app .cc-meaning { color: #c9d6e5; font-size: 16px; line-height: 1.45; }
+#cc-app .cc-zh { margin-top: 3px; font-size: 21px; }
+#cc-app .cc-example { margin-top: 7px; padding-left: 12px; border-left: 3px solid #2c4160; color: #d5e0ec; font-size: 15.5px; line-height: 1.45; }
+#cc-app .cc-example-zh { color: #8fa5bd; font-size: 14px; }
 #cc-app .cc-phrase { font-size: 17px; }
+#cc-app .cc-cell { cursor: pointer; }
+#cc-app .cc-cell:hover { background: #1d3049; }
+
+/* The card a cell floats while the pointer is on it. */
+#cc-app .cc-float {
+  position: fixed;
+  z-index: 5;
+  padding: 11px 15px;
+  border: 1px solid #6cb8ff;
+  border-radius: 12px;
+  background: #0c1624;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+#cc-app .cc-float[hidden] { display: none; }
+#cc-app .cc-float-meaning { color: #ffffff; font-size: 16px; line-height: 1.4; }

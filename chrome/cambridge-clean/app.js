@@ -1,5 +1,7 @@
-// The dictionary as an app of its own: the word large, how it is said, and
-// one tab for each sense, moved between from the keyboard.
+// The dictionary as an app of its own. Under the word, a grid of every meaning
+// to take the word in at a glance; a cell under the pointer floats a card with
+// what it means in full. Below, to read at leisure, a tab for each sense with
+// its definitions and examples, which the pointer does not change.
 CC.mount = (entry, suggestions) => {
   const app = CC.el("div")
   app.id = CC.APP_ID
@@ -8,12 +10,17 @@ CC.mount = (entry, suggestions) => {
   head.append(search.wrap)
   app.append(head)
 
-  // Every meaning of the word, whatever sense or part of speech it is under,
-  // as one flat list: each is a cell of the grid.
-  const meanings = entry ? entry.tabs.flatMap((tab) => tab.definitions.map((definition) => ({ pos: tab.pos, guide: tab.guide, definition }))) : []
+  const posShort = { verb: "v", noun: "n", adjective: "adj", adverb: "adv", preposition: "prep", conjunction: "conj", pronoun: "pron", exclamation: "excl", determiner: "det", "phrasal verb": "phr v", idiom: "idiom" }
+  const posClass = (pos) => "cc-pos-" + (["adverb", "verb", "noun", "adjective"].find((known) => pos.indexOf(known) !== -1) || "other")
+
+  // Every meaning of the word as one flat list, each knowing the tab it is in.
+  const meanings = entry ? entry.tabs.flatMap((tab, at) => tab.definitions.map((definition) => ({ tab: at, pos: tab.pos, definition }))) : []
   let active = 0
+  let tabButtons = []
   let cells = []
   const body = CC.el("div", "cc-body")
+  const card = CC.el("div", "cc-float")
+  card.hidden = true
 
   const play = (region) => {
     if (!entry) return
@@ -21,55 +28,64 @@ CC.mount = (entry, suggestions) => {
     if (pron) new Audio(pron.audio).play().catch(() => {})
   }
 
-  const posShort = { verb: "v", noun: "n", adjective: "adj", adverb: "adv", preposition: "prep", conjunction: "conj", pronoun: "pron", exclamation: "excl", determiner: "det", "phrasal verb": "phr v", idiom: "idiom" }
-  const posClass = (pos) => "cc-pos-" + (["adverb", "verb", "noun", "adjective"].find((known) => pos.indexOf(known) !== -1) || "other")
+  const exampleRow = (example) => {
+    const row = CC.el("div", "cc-example")
+    row.append(CC.el("div", "", example.text))
+    if (example.translation) row.append(CC.el("div", "cc-example-zh", example.translation))
+    return row
+  }
 
-  // What a meaning is in full: shown under the grid for the cell the pointer
-  // or the arrow keys are on.
-  const drawDetail = (meaning) => {
-    const definition = meaning.definition
-    const card = CC.el("div", "cc-def")
-    if (definition.phrase) card.append(CC.el("div", "cc-phrase", definition.phrase))
+  const drawDefinition = (definition, index) => {
+    const block = CC.el("div", "cc-def")
+    if (definition.phrase) block.append(CC.el("div", "cc-phrase", definition.phrase))
     const line = CC.el("div", "cc-meaning")
-    if (meaning.pos) line.append(CC.el("span", "cc-t-pos " + posClass(meaning.pos), meaning.pos))
+    line.append(CC.el("span", "cc-num", String(index + 1)))
     if (definition.level) line.append(CC.el("span", "cc-level", definition.level))
     if (definition.grammar) line.append(CC.el("span", "cc-gram", definition.grammar))
     line.append(CC.el("span", "", definition.meaning))
-    card.append(line)
-    // The examples side by side, ruled as the grid of meanings is, so more of
-    // them are read at once than a list down the page would show.
-    if (definition.examples.length > 0) {
-      const examples = CC.el("div", "cc-examples")
-      for (const example of definition.examples) {
-        const cell = CC.el("div", "cc-example")
-        cell.append(CC.el("div", "", example.text))
-        if (example.translation) cell.append(CC.el("div", "cc-example-zh", example.translation))
-        examples.append(cell)
-      }
-      card.append(examples)
-    }
-    return card
+    block.append(line)
+    if (definition.translation) block.append(CC.el("div", "cc-zh", definition.translation))
+    block.append(...definition.examples.map(exampleRow))
+    return block
   }
 
   const show = (index) => {
-    if (meanings.length === 0) return
-    active = (index + meanings.length) % meanings.length
-    cells.forEach((cell, at) => cell.classList.toggle("cc-active", at === active))
-    cells[active].scrollIntoView({ block: "nearest" })
-    body.replaceChildren(drawDetail(meanings[active]))
+    if (!entry) return
+    active = (index + entry.tabs.length) % entry.tabs.length
+    tabButtons.forEach((button, at) => button.classList.toggle("cc-active", at === active))
+    cells.forEach((cell, at) => cell.classList.toggle("cc-active", meanings[at].tab === active))
+    tabButtons[active].scrollIntoView({ block: "nearest", inline: "center" })
+    body.replaceChildren(...entry.tabs[active].definitions.map(drawDefinition))
     body.scrollTop = 0
   }
 
-  // The grid: nothing but meanings, as many to a row as fit, each with its
-  // part of speech as a small coloured mark.
+  // The card for the cell under the pointer: under that cell, or above it
+  // when there is no room below, and kept inside the window.
+  const float = (cell, meaning) => {
+    const definition = meaning.definition
+    const line = CC.el("div", "cc-float-meaning")
+    if (meaning.pos) line.append(CC.el("span", "cc-t-pos " + posClass(meaning.pos), meaning.pos))
+    if (definition.level) line.append(CC.el("span", "cc-level", definition.level))
+    line.append(CC.el("span", "", (definition.phrase ? definition.phrase + ": " : "") + definition.meaning))
+    card.replaceChildren(line, ...definition.examples.slice(0, 2).map(exampleRow))
+    card.hidden = false
+    const box = cell.getBoundingClientRect()
+    const width = Math.min(440, innerWidth - 24)
+    card.style.width = width + "px"
+    card.style.left = Math.max(12, Math.min(box.left, innerWidth - width - 12)) + "px"
+    const below = box.bottom + 6
+    card.style.top = (below + card.offsetHeight > innerHeight - 8 ? Math.max(8, box.top - card.offsetHeight - 6) : below) + "px"
+  }
+
   const drawGrid = () => {
     const grid = CC.el("div", "cc-grid")
-    cells = meanings.map((meaning, index) => {
+    cells = meanings.map((meaning) => {
       const cell = CC.el("button", "cc-cell")
       if (meaning.pos) cell.append(CC.el("span", "cc-t-pos " + posClass(meaning.pos), "(" + (posShort[meaning.pos] || meaning.pos) + ")"))
       cell.append(CC.el("span", "", meaning.definition.translation || meaning.definition.meaning))
-      cell.addEventListener("mouseenter", () => show(index))
-      cell.addEventListener("click", () => show(index))
+      cell.addEventListener("mouseenter", () => float(cell, meaning))
+      cell.addEventListener("mouseleave", () => { card.hidden = true })
+      cell.addEventListener("click", () => show(meaning.tab))
       return cell
     })
     grid.append(...cells)
@@ -85,14 +101,6 @@ CC.mount = (entry, suggestions) => {
     }
   }
 
-  // How many cells the grid puts in a row, for the up and down arrows.
-  const perRow = () => {
-    if (cells.length === 0) return 1
-    const top = cells[0].offsetTop
-    const next = cells.findIndex((cell) => cell.offsetTop !== top)
-    return next === -1 ? cells.length : next
-  }
-
   if (entry) {
     const title = CC.el("div", "cc-title")
     title.append(CC.el("h1", "cc-word", entry.word))
@@ -101,10 +109,20 @@ CC.mount = (entry, suggestions) => {
       button.addEventListener("click", () => play(pron.region))
       title.append(button)
     }
+    const tabs = CC.el("div", "cc-tabs")
+    tabButtons = entry.tabs.map((tab, index) => {
+      const button = CC.el("button", "cc-tab")
+      if (index < 9) button.append(CC.el("span", "cc-key", String(index + 1)))
+      if (tab.pos) button.append(CC.el("span", "cc-pos", tab.pos))
+      button.append(CC.el("span", "", tab.guide))
+      button.addEventListener("click", () => show(index))
+      return button
+    })
+    tabs.append(...tabButtons)
     const grid = drawGrid()
     addEventListener("resize", () => fitGrid(grid))
     requestAnimationFrame(() => fitGrid(grid))
-    app.append(title, grid, body, CC.el("div", "cc-hint", "滑鼠移上去或 ← → ↑ ↓ 看解釋與例句　空白鍵 美式發音　Shift+空白鍵 英式　直接打字查新單字　F2 原始頁面　Esc 關閉"))
+    app.append(title, grid, tabs, body, card, CC.el("div", "cc-hint", "滑鼠移到格子看解釋，點一下跳到那個意思　← → 切換　1-9 跳到　↑ ↓ 捲動　空白鍵 發音　直接打字查新單字　F2 原始頁面　Esc 關閉"))
     show(0)
   } else {
     const empty = CC.el("div", "cc-body")
@@ -136,9 +154,10 @@ CC.mount = (entry, suggestions) => {
     if (!entry) return
     if (event.key === "ArrowRight" || (event.key === "Tab" && !event.shiftKey)) { event.preventDefault(); show(active + 1) }
     else if (event.key === "ArrowLeft" || (event.key === "Tab" && event.shiftKey)) { event.preventDefault(); show(active - 1) }
-    else if (event.key === "ArrowDown") { event.preventDefault(); if (active + perRow() < cells.length) show(active + perRow()) }
-    else if (event.key === "ArrowUp") { event.preventDefault(); if (active - perRow() >= 0) show(active - perRow()) }
+    else if (event.key === "ArrowDown") { event.preventDefault(); body.scrollBy({ top: 120 }) }
+    else if (event.key === "ArrowUp") { event.preventDefault(); body.scrollBy({ top: -120 }) }
     else if (event.key === " ") { event.preventDefault(); play(event.shiftKey ? "UK" : "US") }
+    else if (/^[1-9]$/.test(event.key) && Number(event.key) <= entry.tabs.length) { event.preventDefault(); show(Number(event.key) - 1) }
     else if (/^[a-zA-Z]$/.test(event.key)) { search.input.value = ""; search.input.focus() }
   }, true)
 
