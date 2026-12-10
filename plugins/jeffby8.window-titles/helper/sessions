@@ -208,7 +208,15 @@ case "${1:-list}" in
       file=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null)
       last=""; reply=""; title=""
       [[ -n $file ]] || return 0
-      last=$(tac "$file" | grep -a -m 1 '"type":"last-prompt"' | jq -r '.lastPrompt // empty' 2>/dev/null || true)
+      # What was asked is its newest message from the user that is words: not
+      # a tool's result, nor a note from the harness. The record Claude Code
+      # keeps of the last prompt is a turn behind while it works, so that is
+      # only fallen back on.
+      last=$(tac "$file" | grep -a '"type":"user"' | grep -a -v -m 8 '"tool_use_id"' \
+        | jq -rs '[ .[] | select(.type == "user" and (.isMeta | not) and (.isSidechain | not))
+                    | (.message.content | if type == "string" then . else ([ .[]? | select(.type == "text") | .text ] | join("\n")) end)
+                    | select(. != "" and (startswith("<") | not)) ] | first // ""' 2>/dev/null || true)
+      [[ -n $last ]] || last=$(tac "$file" | grep -a -m 1 '"type":"last-prompt"' | jq -r '.lastPrompt // empty' 2>/dev/null || true)
       reply=$(tac "$file" | grep -a -m 15 '"type":"assistant"' \
         | jq -rs '[ .[] | [ .message.content[]? | select(.type == "text") | .text ] | join("\n") | select(. != "") ] | first // ""' 2>/dev/null || true)
       title=$(tac "$file" | grep -a -m 1 '"type":"ai-title"' | jq -r '.aiTitle // empty' 2>/dev/null || true)
