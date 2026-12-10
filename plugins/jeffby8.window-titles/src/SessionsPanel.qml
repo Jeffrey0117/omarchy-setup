@@ -6,8 +6,9 @@ import qs.Commons as Commons
 
 // Every Claude Code session open, on any workspace, in a list: each in the
 // colour its window's label has, with whether it is at work or waiting. Up and
-// Down choose, Enter goes to the one chosen, R gives it a name of your own, X
-// closes its window, Escape leaves.
+// Down choose, Enter goes to the one chosen, S says something to it without
+// going there, R gives it a name of your own, X closes its window, Escape
+// leaves.
 PanelWindow {
   id: panel
 
@@ -20,6 +21,7 @@ PanelWindow {
   signal picked(var session)
   signal dismissed()
   signal renamed(var session, string name)
+  signal said(var session, string text)
   signal closeAsked(var session)
 
   // The session X was pressed on while it was at work: a second X closes it.
@@ -27,6 +29,8 @@ PanelWindow {
 
   // Typing a name for the chosen session.
   property bool editing: false
+  // What is being typed: a name for the session, or something to say to it.
+  property bool saying: false
 
   readonly property int rowHeight: Style.font.body + Style.font.caption * 2 + Style.space(28)
   readonly property int mostRows: 7
@@ -91,8 +95,14 @@ PanelWindow {
               panel.closeAsked(doomed)
             }
           }
+        } else if (count && (event.key === Qt.Key_S || event.key === Qt.Key_Space || event.key === Qt.Key_Slash) && !panel.sessions[panel.chosen].closed) {
+          field.text = ""
+          panel.saying = true
+          panel.editing = true
+          field.forceActiveFocus()
         } else if (count && (event.key === Qt.Key_R || event.key === Qt.Key_F2)) {
           field.text = panel.sessions[panel.chosen].named ? panel.sessions[panel.chosen].title : ""
+          panel.saying = false
           panel.editing = true
           field.forceActiveFocus()
         } else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9 && event.key - Qt.Key_1 < count) {
@@ -220,7 +230,7 @@ PanelWindow {
       textFormat: Text.PlainText
       x: Style.space(20)
       y: list.y + list.height + Style.space(8)
-      text: "↑↓ 選　Enter 前往，已關閉的會重開　R 改名　X 關掉視窗　Esc 離開"
+      text: "↑↓ 選　Enter 前往，已關閉的會重開　S 丟一句話　R 改名　X 關掉視窗　Esc 離開"
       color: Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
@@ -244,7 +254,7 @@ PanelWindow {
         textFormat: Text.PlainText
         x: Style.space(10)
         anchors.verticalCenter: parent.verticalCenter
-        text: "改名"
+        text: panel.saying ? "跟它說" : "改名"
         color: Util.alpha(Commons.Color.foreground, 0.6)
         font.family: Style.font.family
         font.pixelSize: Style.font.bodySmall
@@ -256,7 +266,7 @@ PanelWindow {
         width: parent.width - x - Style.space(10)
         anchors.verticalCenter: parent.verticalCenter
         clip: true
-        maximumLength: 60
+        maximumLength: panel.saying ? 2000 : 60
         color: Commons.Color.foreground
         selectionColor: Util.alpha(Commons.Color.foreground, 0.3)
         font.family: Style.font.family
@@ -266,7 +276,11 @@ PanelWindow {
             panel.editing = false
             event.accepted = true
           } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            panel.renamed(panel.sessions[panel.chosen], field.text.trim())
+            if (panel.saying) {
+              if (field.text.trim() !== "") panel.said(panel.sessions[panel.chosen], field.text.trim())
+            } else {
+              panel.renamed(panel.sessions[panel.chosen], field.text.trim())
+            }
             panel.editing = false
             event.accepted = true
           }

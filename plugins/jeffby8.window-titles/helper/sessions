@@ -8,6 +8,7 @@
 #                                    closed: [ { id, title, name, cwd, ago } ] }
 #   sessions name <id> <name>   Keep a name for a session; empty forgets it
 #   sessions resume <id> <cwd>  Open a terminal there with the session resumed
+#   sessions send <address> <text>  Say something to the session in a window
 #
 # A session sent to the background goes on under a new id, forked from the
 # one its window started with, and the window's own record only points at it
@@ -63,6 +64,49 @@ case "${1:-list}" in
       exec setsid -f omarchy-launch-terminal --dir="$cwd" -- bash -ic "claude attach $job; exec bash"
     fi
     exec setsid -f omarchy-launch-terminal --dir="$cwd" -- bash -ic "claude --resume $id; exec bash"
+    ;;
+
+  send)
+    # Says something to the session in a window, as if typed there and Enter
+    # pressed. A terminal only takes a paste while it has the keyboard, so the
+    # window is focused for a moment, the text pasted from the clipboard and
+    # Enter sent, then the focus and the clipboard are put back. Pasted rather
+    # than typed, so the input method has no say in it.
+    address=${2:-}
+    text=${3:-}
+    [[ $address =~ ^0x[0-9a-f]+$ && -n $text ]] || exit 1
+    key() {
+      hyprctl dispatch "hl.dsp.send_key_state({ mods = \"$1\", key = \"$2\", state = \"$3\", window = \"address:$address\" })" >/dev/null
+    }
+    press() {
+      key "$1" "$2" down
+      sleep 0.05
+      key "$1" "$2" up
+    }
+    back_window=$(hyprctl activewindow -j | jq -r '.address // empty')
+    back_workspace=$(hyprctl activeworkspace -j | jq -r '.id')
+    held=$(mktemp)
+    had=0
+    wl-paste -n >"$held" 2>/dev/null && had=1
+    printf '%s' "$text" | wl-copy
+    hyprctl dispatch "hl.dsp.focus({ window = \"address:$address\" })" >/dev/null
+    sleep 0.15
+    press SHIFT Insert
+    sleep 0.3
+    press "" Return
+    sleep 0.08
+    if [[ $back_workspace =~ ^[0-9]+$ ]]; then
+      hyprctl dispatch "hl.dsp.focus({ workspace = \"$back_workspace\" })" >/dev/null
+    fi
+    if [[ -n $back_window && $back_window != "$address" ]]; then
+      hyprctl dispatch "hl.dsp.focus({ window = \"address:$back_window\" })" >/dev/null
+    fi
+    if (( had )); then
+      wl-copy <"$held"
+    else
+      wl-copy --clear
+    fi
+    rm -f "$held"
     ;;
 
   list)

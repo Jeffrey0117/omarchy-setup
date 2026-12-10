@@ -424,6 +424,26 @@ Item {
     return found
   }
 
+  // Says something to an open session, as if typed in its window and Enter
+  // pressed. The list goes first: while it is up it has the keyboard, and the
+  // helper needs the session's window to take it for a moment.
+  property var toSay: null
+  function say(session, text) {
+    if (session.closed || !/^(0x)?[0-9a-fA-F]+$/.test(session.address) || !text) return
+    root.toSay = { address: session.address.indexOf("0x") === 0 ? session.address : "0x" + session.address, text: text }
+    root.sessionsShown = false
+    sayNow.restart()
+  }
+  Timer {
+    id: sayNow
+    interval: 250
+    onTriggered: {
+      if (!root.toSay) return
+      Quickshell.execDetached([root.helper, "send", root.toSay.address, root.toSay.text])
+      root.toSay = null
+    }
+  }
+
   // Closes an open session's window. The session is saved as it goes, and
   // turns up among the closed ones.
   function closeSession(session) {
@@ -469,6 +489,7 @@ Item {
       onPicked: function(session) { root.goToSession(session) }
       onRenamed: function(session, name) { root.rename(session, name) }
       onCloseAsked: function(session) { root.closeSession(session) }
+      onSaid: function(session, text) { root.say(session, text) }
       onDismissed: root.sessionsShown = false
     }
   }
@@ -521,6 +542,8 @@ Item {
     }
     // For trying a name without the keyboard: address, then the name.
     function rename(address: string, name: string): string { root.rename({ address: address, id: root.sessionOf(address) }, name); return "ok" }
+    // For trying it without the keyboard: a window's address, then the text.
+    function say(address: string, text: string): string { root.say({ closed: false, address: address }, text); return "ok" }
     function known(): string { return JSON.stringify(root.known) }
     function sessionsState(): string { return JSON.stringify(root.readSessions()) }
     function recordsState(): string { return JSON.stringify(root.recordStates) }
