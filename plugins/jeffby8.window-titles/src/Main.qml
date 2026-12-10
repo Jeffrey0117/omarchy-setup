@@ -608,8 +608,15 @@ Item {
     function refresh(): string { Hyprland.refreshToplevels(); return "ok" }
     function sessions(): string {
       if (root.sessionsShown) { root.sessionsShown = false; return "hidden" }
-      // Shown as soon as the helper has read what is open and what is closed.
-      root.showWhenRead = true
+      // Shown at once from what was last read, which is seconds old at most,
+      // and read again behind it: the helper takes near a second. Only the
+      // first time, with nothing read yet, does the list wait for it.
+      if (root.known && root.known.open) {
+        root.sessionList = root.readSessions()
+        root.sessionsShown = true
+      } else {
+        root.showWhenRead = true
+      }
       root.readKnown()
       return "shown"
     }
