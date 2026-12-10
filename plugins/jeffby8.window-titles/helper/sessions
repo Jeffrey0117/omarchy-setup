@@ -333,11 +333,11 @@ case "${1:-list}" in
       local asked answered
       [[ -n $file ]] || return 0
       # What was asked is its newest message from the user that is words: not
-      # a tool's result, nor a note from the harness. The record Claude Code
+      # a tool's result, nor a note from the harness, nor the summary a long conversation is cut down to. The record Claude Code
       # keeps of the last prompt is a turn behind while it works, so that is
       # only fallen back on.
       asked=$(tac "$file" | grep -a '"type":"user"' | grep -a -v -m 8 '"tool_use_id"' \
-        | jq -cs '[ .[] | select(.type == "user" and (.isMeta | not) and (.isSidechain | not))
+        | jq -cs '[ .[] | select(.type == "user" and (.isMeta | not) and (.isSidechain | not) and (.isCompactSummary | not))
                     | { at: (.timestamp // ""), text: (.message.content | if type == "string" then . else ([ .[]? | select(.type == "text") | .text ] | join("\n")) end) }
                     | select(.text != "" and (.text | startswith("<") | not)) ] | first // {}' 2>/dev/null | head -n 1 || true)
       [[ -n $asked ]] || asked='{}'
