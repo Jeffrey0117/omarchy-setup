@@ -178,7 +178,7 @@ Item {
   // record Claude Code keeps of it instead.
   property var recordStates: ({})
   // The list, while it is up, follows a session starting or finishing at once.
-  onRecordStatesChanged: if (root.sessionsShown) root.sessionList = root.readSessions()
+  onRecordStatesChanged: if (root.sessionsShown) root.takeSessions()
   function stateOf(address) {
     var entry = root.entryOf(address)
     return entry && entry.record ? (root.recordStates[entry.record] || "") : ""
@@ -331,7 +331,7 @@ Item {
           var parsed = JSON.parse(text)
           if (parsed && parsed.open && parsed.closed) root.known = parsed
         } catch (error) {}
-        if (root.sessionsShown || root.showWhenRead) root.sessionList = root.readSessions()
+        if (root.sessionsShown || root.showWhenRead) root.takeSessions()
         if (root.showWhenRead) { root.showWhenRead = false; root.sessionsShown = true }
       }
     }
@@ -345,6 +345,17 @@ Item {
 
   property bool sessionsShown: false
   property var sessionList: []
+  // Read again and found the same, the list is left as it is: taken anew it
+  // would have every row and the answer on show laid out again, every few
+  // seconds, under whoever is typing.
+  property string sessionsAsRead: ""
+  function takeSessions() {
+    var read = root.readSessions()
+    var asRead = JSON.stringify(read)
+    if (asRead === root.sessionsAsRead) return
+    root.sessionsAsRead = asRead
+    root.sessionList = read
+  }
 
   function entryOf(address) {
     var open = root.known.open || {}
@@ -550,7 +561,7 @@ Item {
     var next = Object.assign({}, root.finished)
     delete next[session.address]
     root.finished = next
-    root.sessionList = root.readSessions()
+    root.takeSessions()
   }
 
   // Starts a session from the list. With something to ask, it runs in tmux
@@ -586,7 +597,7 @@ Item {
     if (session.address) next[session.address] = true
     if (session.id) next[session.id] = true
     root.gone = next
-    root.sessionList = root.readSessions()
+    root.takeSessions()
     forgetGone.restart()
   }
   Timer { id: forgetGone; interval: 8000; onTriggered: root.gone = ({}) }
@@ -746,7 +757,7 @@ Item {
       // and read again behind it: the helper takes near a second. Only the
       // first time, with nothing read yet, does the list wait for it.
       if (root.known && root.known.open) {
-        root.sessionList = root.readSessions()
+        root.takeSessions()
         root.sessionsShown = true
       } else {
         root.showWhenRead = true
