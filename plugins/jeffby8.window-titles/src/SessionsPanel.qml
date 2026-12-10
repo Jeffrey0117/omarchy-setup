@@ -41,10 +41,22 @@ PanelWindow {
   // What was said from here, by window, until the session's own record of
   // what it was last asked has caught up.
   property var sent: ({})
+  // A session seen at work after something was said to it has taken it: its
+  // record of what it was last asked is only written later.
+  onSessionsChanged: {
+    var next = {}
+    var changed = false
+    for (var key in sent) next[key] = sent[key]
+    for (var i = 0; i < sessions.length; i++) {
+      var one = sessions[i]
+      if (!one.closed && one.busy && next[one.address] !== undefined) { delete next[one.address]; changed = true }
+    }
+    if (changed) sent = next
+  }
   property real sentAt: 0
   property real now: 0
   // Not taken up by the session this long after: it likely never arrived.
-  readonly property bool lost: waiting !== "" && now - sentAt > 12000
+  readonly property bool lost: waiting !== "" && now - sentAt > 20000
   readonly property string waiting: {
     if (!session || session.closed) return ""
     var text = sent[session.address] || ""
