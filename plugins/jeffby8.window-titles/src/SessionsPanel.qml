@@ -23,10 +23,12 @@ PanelWindow {
   property int chosen: 0
   // The session to start on, each time the list is brought up.
   property int start: 0
-  // The list is kept made and only shown and hidden; each showing starts
-  // afresh.
+  // The list is made once and its window stays up from then on, seen through
+  // and taking neither clicks nor keys while not on show: putting a window
+  // up took near half a second on every opening. Each showing starts afresh.
   property bool shownNow: false
-  visible: shownNow
+  Region { id: nowhere }
+  mask: shownNow ? null : nowhere
   onShownNowChanged: {
     if (!shownNow) return
     chosen = start
@@ -132,11 +134,11 @@ PanelWindow {
 
   // The desktop is dimmed behind, which also hides the windows there
   // changing places for a moment when something is said.
-  color: Qt.rgba(0, 0, 0, 0.55)
+  color: shownNow ? Qt.rgba(0, 0, 0, 0.55) : "transparent"
   anchors { top: true; bottom: true; left: true; right: true }
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
-  WlrLayershell.keyboardFocus: panel.yielding ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+  WlrLayershell.keyboardFocus: !panel.shownNow || panel.yielding ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
   WlrLayershell.namespace: "window-titles-sessions"
 
   onYieldingChanged: if (!yielding) { field.text = ""; field.forceActiveFocus() }
@@ -144,11 +146,13 @@ PanelWindow {
   // A click anywhere off the card leaves.
   MouseArea {
     anchors.fill: parent
+    enabled: panel.shownNow
     onClicked: panel.dismissed()
   }
 
   Rectangle {
     id: card
+    visible: panel.shownNow
     anchors.centerIn: parent
     width: Math.min(parent.width - Style.space(40), Style.space(1220))
     height: Math.min(parent.height - Style.space(70), Style.space(660))
