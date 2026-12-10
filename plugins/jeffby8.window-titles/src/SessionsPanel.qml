@@ -80,10 +80,10 @@ PanelWindow {
   // trays are set answers first, or turned over to put the ones at work
   // first (Ctrl + K, S).
   property bool answersFirst: true
-  readonly property var trays: answersFirst ? ["new", "read", "working", "closed"] : ["working", "read", "new", "closed"]
+  readonly property var trays: answersFirst ? ["new", "read", "working", "closed", "draft"] : ["working", "read", "new", "closed", "draft"]
   function keyOf(one) { return one.address || one.id }
   function trayOf(one) {
-    return one.closed ? "closed" : one.busy ? "working" : one.done ? "new" : "read"
+    return one.draft ? "draft" : one.closed ? "closed" : one.busy ? "working" : one.done ? "new" : "read"
   }
 
   // The order is settled when the list is brought up and held while it is
@@ -150,6 +150,13 @@ PanelWindow {
     for (var j = 0; j < listed.length; j++) {
       if (!placed[keyOf(listed[j])]) out.push(listed[j])
     }
+    // A session being started from here has its row at once, at the foot,
+    // where the session itself turns up a few seconds on.
+    if (starting || launching) {
+      out.push({ draft: true, closed: false, kept: true, tmux: "", id: "draft", address: "", cwd: "",
+                 title: launching ? draftText : "新對話", named: false, where: launching ? "啟動中…" : "還沒開始",
+                 last: launching ? draftText : "", reply: "", busy: launching, done: false, hue: 0, focused: false })
+    }
     return out
   }
   function trayAt(index) {
@@ -157,7 +164,7 @@ PanelWindow {
     return one ? (settledTray[keyOf(one)] || trayOf(one)) : ""
   }
   function trayName(tray) {
-    return tray === "new" ? "新回覆" : tray === "read" ? "已讀・等你回" : tray === "working" ? "已送出・在跑" : "已關閉"
+    return tray === "draft" ? "新對話" : tray === "new" ? "新回覆" : tray === "read" ? "已讀・等你回" : tray === "working" ? "已送出・在跑" : "已關閉"
   }
   readonly property int newCount: sessions.filter(function(one) { return trayOf(one) === "new" }).length
   readonly property int workingCount: sessions.filter(function(one) { return trayOf(one) === "working" }).length
@@ -177,10 +184,32 @@ PanelWindow {
 
   // The line is taking a name for the session rather than something to say.
   property bool naming: false
-  // Ctrl + N: the line is taking the first thing to ask a new session.
+  // Ctrl + N: a new session has a row of its own, chosen, and the line takes
+  // the first thing to ask it. Once asked, the row stands for the session
+  // until it turns up, when it is chosen in the row's place.
   property bool starting: false
-  // A session started from here is chosen as soon as it turns up.
+  property bool launching: false
+  property string draftText: ""
+  property int chosenBefore: 0
   property var keysBefore: null
+  function draft() {
+    if (launching) return
+    if (starting) { undraft(); return }
+    naming = false
+    sure = ""
+    field.text = ""
+    chosenBefore = chosen
+    starting = true
+    chosen = shown.length - 1
+  }
+  function undraft() {
+    if (!starting) return
+    starting = false
+    field.text = ""
+    chosen = Math.min(chosenBefore, Math.max(0, shown.length - 1))
+  }
+  // Should the session never turn up, the row does not stay for ever.
+  Timer { id: launchTimeout; interval: 30000; onTriggered: { panel.launching = false; panel.keysBefore = null } }
   // The session Ctrl + X was pressed on while at work: once more closes it.
   property string sure: ""
   // What was said from here, by window: { text, reply, last, ran }, with the
@@ -194,8 +223,16 @@ PanelWindow {
     if (shownNow && order.length === 0 && sessions.length) arrange()
     else if (shownNow) resettle()
     if (keysBefore) {
-      for (var n = 0; n < shown.length; n++) {
-        if (!shown[n].closed && !keysBefore[keyOf(shown[n])]) { chosen = n; keysBefore = null; break }
+      for (var n = 0; n < listed.length; n++) {
+        if (listed[n].closed || keysBefore[keyOf(listed[n])]) continue
+        var come = keyOf(listed[n])
+        var onDraft = !!session && !!session.draft
+        keysBefore = null
+        launching = false
+        launchTimeout.stop()
+        // Chosen in the row's place, unless another was gone to meanwhile.
+        if (onDraft) for (var m = 0; m < shown.length; m++) if (keyOf(shown[m]) === come) { chosen = m; break }
+        break
       }
     }
     var next = {}
@@ -293,24 +330,45 @@ PanelWindow {
   function choose(step) {
     var count = shown.length
     if (!count) return
-    chosen = (at + step + count) % count
+    var to = (at + step + count) % count
+    if (starting) { starting = false; to = Math.min(to, count - 2) }
+    chosen = Math.max(0, to)
     sure = ""
     naming = false
     field.text = ""
   }
+  // Closes the chosen session: asked twice if it is at work.
+  function closeChosen() {
+    if (!session || session.closed) return
+    if (session.draft) { undraft(); return }
+    if (session.busy && sure !== (session.address || session.id)) {
+      sure = session.address || session.id
+    } else {
+      sure = ""
+      closeAsked(session)
+    }
+  }
 
   function enter() {
     var text = field.text.trim()
-    if (!session && !starting) { dismissed(); return }
-    if (starting) {
-      starting = false
+    if (!session) { dismissed(); return }
+    if (session.draft) {
+      if (launching) return
       field.text = ""
-      if (text !== "") {
-        var before = {}
-        for (var b = 0; b < shown.length; b++) before[keyOf(shown[b])] = true
-        keysBefore = before
-        sentNow.restart()
+      if (text === "") {
+        // Nothing to ask: a window of its own.
+        starting = false
+        started("")
+        return
       }
+      var before = {}
+      for (var b = 0; b < listed.length; b++) before[keyOf(listed[b])] = true
+      keysBefore = before
+      draftText = text
+      launching = true
+      starting = false
+      launchTimeout.restart()
+      sentNow.restart()
       started(text)
     } else if (naming) {
       renamed(session, text)
@@ -651,6 +709,7 @@ PanelWindow {
             text: !panel.session ? ""
               : panel.session.closed ? "這個對話已經關閉。按 Enter 把它接回來。"
               : panel.session.reply ? panel.rich(panel.pieces.body, panel.wordsColor)
+              : panel.session.draft ? (panel.launching ? "" : "新對話。在下面打第一句話，按 Enter 就在背景開始。")
               : "還沒有回覆可以顯示。"
             color: panel.session && !panel.session.closed && panel.session.reply ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.5)
             linkColor: panel.tint
@@ -722,7 +781,7 @@ PanelWindow {
         height: field.height + Style.space(20)
         color: "transparent"
         border.width: Math.max(1, Style.space(2))
-        border.color: panel.naming || panel.starting ? Commons.Color.foreground : panel.tint
+        border.color: panel.naming ? Commons.Color.foreground : panel.tint
 
         // The moment of sending: the line it was typed in lights for an
         // instant, and what was said rises into place above.
@@ -744,8 +803,8 @@ PanelWindow {
           textFormat: Text.PlainText
           x: Style.space(12)
           anchors.verticalCenter: parent.verticalCenter
-          text: panel.starting ? "新對話" : panel.naming ? "改名" : panel.glyphSent
-          color: panel.starting ? Commons.Color.foreground : panel.naming ? Util.alpha(Commons.Color.foreground, 0.7) : panel.tint
+          text: panel.naming ? "改名" : panel.glyphSent
+          color: panel.naming ? Util.alpha(Commons.Color.foreground, 0.7) : panel.tint
           font.family: Style.font.family
           font.pixelSize: Style.font.body
           font.bold: true
@@ -756,13 +815,13 @@ PanelWindow {
           x: field.x
           anchors.verticalCenter: parent.verticalCenter
           visible: field.text === "" && field.preeditText === ""
-          text: panel.starting ? "第一句要問什麼？Enter 在背景開始　　留空按 Enter 開一個新視窗"
-            : !panel.session ? ""
+          text: !panel.session ? ""
+            : panel.session.draft ? (panel.launching ? "啟動中，幾秒後就能接著說…" : "第一句要問什麼？　留空按 Enter 改開一個視窗")
             : panel.naming ? "給這個對話取個名字，留空就用回 Claude 取的"
             : panel.session.closed ? "Enter 把它接回來"
             : panel.session.kept && !panel.session.tmux ? "Enter 開一個視窗接回它"
             : panel.session.kept ? "跟它說…　留空按 Enter 開一個視窗看它"
-            : panel.sure !== "" ? "還在跑，再按一次 Ctrl + K、X 才關"
+            : panel.sure !== "" ? "還在跑，再按一次 Ctrl+W 才關"
             : "跟它說…　留空按 Enter 前往"
           color: Util.alpha(Commons.Color.foreground, 0.38)
           font.family: Style.font.family
@@ -789,16 +848,11 @@ PanelWindow {
             if (panel.more) {
               // One of the rarer things, by its letter; any other key backs out.
               panel.more = false
-              if (event.key === Qt.Key_R && panel.session) {
+              if (event.key === Qt.Key_R && panel.session && !panel.session.draft) {
                 panel.naming = true
                 field.text = panel.session.named ? panel.session.title : ""
-              } else if (event.key === Qt.Key_X && panel.session && !panel.session.closed) {
-                if (panel.session.busy && panel.sure !== (panel.session.address || panel.session.id)) {
-                  panel.sure = panel.session.address || panel.session.id
-                } else {
-                  panel.sure = ""
-                  panel.closeAsked(panel.session)
-                }
+              } else if (event.key === Qt.Key_X) {
+                panel.closeChosen()
               } else if (event.key === Qt.Key_H) {
                 panel.withClosed = !panel.withClosed
                 panel.arrange()
@@ -807,7 +861,7 @@ PanelWindow {
                 panel.arrange()
               }
             } else if (event.key === Qt.Key_Escape) {
-              if (panel.starting) { panel.starting = false; field.text = "" }
+              if (panel.starting) panel.undraft()
               else if (panel.naming) { panel.naming = false; field.text = "" }
               else if (field.text !== "") field.text = ""
               else panel.dismissed()
@@ -828,9 +882,9 @@ PanelWindow {
             } else if (event.key === Qt.Key_Home && (control || field.text === "")) {
               view.contentY = 0
             } else if (control && event.key === Qt.Key_N) {
-              panel.naming = false
-              panel.starting = !panel.starting
-              field.text = ""
+              panel.draft()
+            } else if (control && event.key === Qt.Key_W) {
+              panel.closeChosen()
             } else if (control && event.key === Qt.Key_K) {
               panel.more = true
             } else {
@@ -849,7 +903,7 @@ PanelWindow {
       y: parent.height - height - Style.space(12)
       text: panel.more
         ? "R 改名　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　其他鍵返回"
-        : "↑↓ 看下一封　　Ctrl+N 新對話　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
+        : "↑↓ 看下一封　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
       color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
