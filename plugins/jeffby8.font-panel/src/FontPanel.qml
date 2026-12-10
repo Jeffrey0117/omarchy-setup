@@ -8,7 +8,8 @@ import qs.Commons as Commons
 // sessions list shows a session saying. Left and Right change the
 // size, Up and Down the font, M takes the size the focused terminal was zoomed
 // to, Enter keeps it as the default, T keeps it and opens a terminal to look
-// at, Escape leaves it as it was.
+// at, A keeps it and brings the terminals already open to that size, Escape
+// leaves it as it was.
 PanelWindow {
   id: panel
 
@@ -20,7 +21,9 @@ PanelWindow {
   property bool reading: !!current.listShown
   readonly property var base: reading && current.reading ? current.reading : current
 
-  signal kept(string family, real size, bool thenTry, bool reading)
+  // then: "" for nothing more, "try" to open a terminal, "all" to bring the
+  // open ones to the size.
+  signal kept(string family, real size, string then, bool reading)
   signal dismissed()
 
   readonly property var fonts: {
@@ -110,9 +113,11 @@ PanelWindow {
         } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
           panel.reading = !panel.reading
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-          panel.kept(panel.family, panel.size, false, panel.reading)
+          panel.kept(panel.family, panel.size, "", panel.reading)
         } else if (event.key === Qt.Key_T && !panel.reading) {
-          panel.kept(panel.family, panel.size, true, false)
+          panel.kept(panel.family, panel.size, "try", false)
+        } else if (event.key === Qt.Key_A && !panel.reading) {
+          panel.kept(panel.family, panel.size, "all", false)
         } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Plus || event.key === Qt.Key_Equal || event.key === Qt.Key_L) {
           panel.size = Math.min(panel.largest, panel.size + step)
         } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Minus || event.key === Qt.Key_H) {
@@ -209,7 +214,7 @@ PanelWindow {
       anchors.bottomMargin: Style.space(14)
       text: panel.reading
         ? "← → 大小　↑ ↓ 字型　Enter 存起來，面板馬上換　0 還原　Tab 改終端機的　Esc 離開"
-        : "← → 大小　↑ ↓ 字型　" + (panel.current.zoomed > 0 && panel.current.zoomed !== panel.current.size ? "M 照你剛剛放大的（約 " + panel.current.zoomed + "）　" : "") + "Enter 存成預設　T 存並開一個看　0 還原　Tab 改對話面板的　Esc 離開"
+        : "← → 大小　↑ ↓ 字型　" + (panel.current.zoomed > 0 && panel.current.zoomed !== panel.current.size ? "M 照你剛剛放大的（約 " + panel.current.zoomed + "）　" : "") + "Enter 存成預設　A 存並套用到開著的　T 存並開一個看　0 還原　Tab 改對話面板的　Esc 離開"
       color: Util.alpha(Commons.Color.foreground, 0.5)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption

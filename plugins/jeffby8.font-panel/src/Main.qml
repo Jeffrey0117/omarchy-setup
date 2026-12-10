@@ -32,17 +32,20 @@ Item {
     }
   }
 
-  function keep(family, size, thenTry, reading) {
+  // then: "" for nothing more, "try" to open a terminal to look at, "all" to
+  // bring the terminals already open to the size.
+  function keep(family, size, then, reading) {
     root.shown = false
     if (reading) {
       Quickshell.execDetached([root.helper, "set-reading", family, String(size)])
       return
     }
     var command = "\"$0\" set \"$1\" \"$2\""
-    if (thenTry) command += " && \"$0\" try"
+    if (then === "try") command += " && \"$0\" try"
+    if (then === "all") command += " && \"$0\" apply \"$2\""
     Quickshell.execDetached(["sh", "-c", command, root.helper, family, String(size)])
-    Quickshell.execDetached(["omarchy-notification-send", "-g", "", "終端機字體：" + family + " · " + size,
-      "新開的終端機會用這個；開著的要關掉重開"])
+    Quickshell.execDetached(["omarchy-notification-send", "-g", "", "終端機字體：" + family + " · " + size,
+      then === "all" ? "開著的終端機也調到這個大小了；字型要重開才會換" : "新開的終端機會用這個；開著的要關掉重開，或按 A 一起調"])
   }
 
   LazyLoader {
@@ -50,7 +53,7 @@ Item {
 
     FontPanel {
       current: root.current
-      onKept: function(family, size, thenTry, reading) { root.keep(family, size, thenTry, reading) }
+      onKept: function(family, size, then, reading) { root.keep(family, size, then, reading) }
       onDismissed: root.shown = false
     }
   }

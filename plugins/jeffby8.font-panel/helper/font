@@ -5,6 +5,8 @@
 #   font get                  JSON: { family, size, fonts: [ ... ], zoomed }
 #   font set <family> <size>  Make it the default for terminals opened from now on
 #   font try                  Open a terminal, to look at it
+#   font apply <size> [address]  Bring the terminals already open to that size,
+#                             or only the window at that address
 #   font set-reading <family> <size>  The sessions list's reading font, in pixels
 #
 # `get` also gives reading: { family, size }, readingFonts: the families that
@@ -57,6 +59,64 @@ case "${1:-get}" in
     else
       sed --follow-symlinks -i "0,/^\[main\]/s//[main]\nfont=$family:size=$size/" "$CONFIG"
     fi
+    # The windows' labels are as large (jeffby8.window-titles).
+    timeout 2 omarchy-shell window-titles labelFont >/dev/null 2>&1 || true
+    ;;
+
+  apply)
+    # foot reads its config once, when a window opens, so the open ones are
+    # brought to the size with its own zoom keys (Ctrl and =, Ctrl and -),
+    # sent to each window without taking the focus: foot keeps those keys to
+    # itself, so nothing reaches what runs inside. How large a window's
+    # letters are is told from its columns, as in `get`, and it is right once
+    # a character is as wide as the size makes it.
+    size=${2:-}
+    only=${3:-}
+    [[ $size =~ ^[0-9]+(\.[0-9])?$ ]] || exit 1
+    # Half a point a press, unless the config says otherwise: then leave it.
+    ! grep -q '^font-size-adjustment=' "$CONFIG" 2>/dev/null || exit 1
+    wanted=$(awk -v size="$size" 'BEGIN { printf "%d", size * 96 / 72 * 0.6 + 0.5 }')
+    done_count=0
+    while read -r address pid width; do
+      [[ $address =~ ^0x[0-9a-f]+$ && $pid =~ ^[0-9]+$ ]] || continue
+      [[ -z $only || $only == "$address" ]] || continue
+      shell=$(pgrep -P "$pid" | head -n 1 || true)
+      tty=$(readlink "/proc/${shell:-0}/fd/0" 2>/dev/null || true)
+      [[ $tty == /dev/pts/* ]] || continue
+      # A character's width now, in pixels.
+      cell() {
+        local columns
+        columns=$(stty -F "$tty" size 2>/dev/null | awk '{ print $2 }')
+        [[ ${columns:-0} -gt 0 ]] || return 1
+        echo $(( (width - 28) / columns ))
+      }
+      press() {
+        local key=$1 times=$2 state
+        while (( times-- > 0 )); do
+          for state in down up; do
+            hyprctl dispatch "hl.dsp.send_key_state({ mods = \"CTRL\", key = \"$key\", state = \"$state\", window = \"address:$address\" })" >/dev/null
+            sleep 0.02
+          done
+        done
+      }
+      now=$(cell) || continue
+      # Most of the way in one go, by what the width says the size is.
+      presses=$(awk -v now="$now" -v size="$size" 'BEGIN { steps = (size - now / 0.6 * 72 / 96) / 0.5; printf "%d", steps < 0 ? steps - 0.5 : steps + 0.5 }')
+      if (( presses > 0 )); then press equal "$presses"; elif (( presses < 0 )); then press minus $(( -presses )); fi
+      # Then a press at a time until the width is right, giving up should it
+      # start going back and forth.
+      last=""
+      for _ in 1 2 3 4 5 6 7 8; do
+        sleep 0.15
+        now=$(cell) || break
+        if (( now < wanted )); then way=equal; elif (( now > wanted )); then way=minus; else break; fi
+        [[ -z $last || $last == "$way" ]] || break
+        last=$way
+        press "$way" 1
+      done
+      done_count=$(( done_count + 1 ))
+    done < <(hyprctl clients -j | jq -r '.[] | select(.class == "foot") | "\(.address) \(.pid) \(.size[0])"')
+    echo "$done_count"
     ;;
 
   set-reading)
@@ -73,7 +133,7 @@ case "${1:-get}" in
     ;;
 
   *)
-    echo "Usage: font [get | set <family> <size> | try]" >&2
+    echo "Usage: font [get | set <family> <size> | apply <size> | try | set-reading <family> <size>]" >&2
     exit 1
     ;;
 esac

@@ -661,6 +661,24 @@ Item {
   // opening.
   property bool sessionsMade: false
 
+  // A label's letters are as large as the terminal's, as the font panel
+  // (Super + Y) keeps them in foot's config, and never smaller than the
+  // shell's own small text. The terminal's sizes are points at 96 to the inch.
+  property real terminalPoints: 0
+  readonly property int labelSize: Math.max(Style.font.bodySmall, Math.min(30, Math.round(terminalPoints * 96 / 72)))
+  FileView {
+    id: terminalFont
+    path: Quickshell.env("HOME") + "/.config/foot/foot.ini"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      var found = /^font=[^\n]*?:size=([0-9.]+)/m.exec(text())
+      var points = found ? parseFloat(found[1]) : 0
+      root.terminalPoints = points >= 6 && points <= 30 ? points : 0
+    }
+  }
+
   // The reading font, as the font panel (Super + Y) keeps it.
   property string readingFamily: "Noto Sans CJK TC"
   property int readingSize: 14
@@ -806,6 +824,9 @@ Item {
     function known(): string { return JSON.stringify(root.known) }
     function sessionsState(): string { return JSON.stringify(root.readSessions()) }
     function recordsState(): string { return JSON.stringify(root.recordStates) }
+    // The font panel has changed the terminal's size: read it again, should
+    // the watch on the file have missed it.
+    function labelFont(): string { terminalFont.reload(); return String(root.labelSize) }
     // For looking into a label that is missing or misplaced.
     function state(): string { return JSON.stringify({ addresses: root.addresses, windows: root.windows, toplevels: Hyprland.toplevels.values.length }) }
   }

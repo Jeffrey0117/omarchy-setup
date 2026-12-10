@@ -48,7 +48,9 @@ PanelWindow {
   readonly property color tint: Qt.hsla(info ? info.hue : 0.55, 0.7, 0.66, 1)
 
   readonly property int padX: Style.space(8)
-  readonly property int pillHeight: Style.font.bodySmall + Style.space(8)
+  // As large as the terminal's letters (Main.qml), the badge a little under.
+  readonly property int letters: service ? service.labelSize : Style.font.bodySmall
+  readonly property int pillHeight: letters + Style.space(8)
   // Kept clear at each end of the window's edge, and how much of the pill
   // hangs below the window's bottom.
   readonly property int insetRight: Style.space(14)
@@ -153,7 +155,7 @@ PanelWindow {
         text: window.badge
         color: "#16202a"
         font.family: Style.font.family
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Math.round(window.letters * 0.9)
         font.bold: true
       }
     }
@@ -171,7 +173,7 @@ PanelWindow {
       maximumLineCount: 1
       color: window.focused ? Commons.Color.background : window.tint
       font.family: Style.font.family
-      font.pixelSize: Style.font.bodySmall
+      font.pixelSize: window.letters
       font.bold: window.focused
     }
   }
