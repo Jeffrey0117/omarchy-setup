@@ -156,7 +156,7 @@ case "${1:-list}" in
         [[ -e $file ]] || continue
         pid=$(basename "$file" .json)
         [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
-        jq -c '{ pid, id: .sessionId, kind, cwd: (.cwd // ""), started: ((.startedAt // 0) / 1000 | floor), job: (.jobId // ""), parked: (.parkedJobId // ""), title: (.name // "") }' "$file" 2>/dev/null || true
+        jq -c '{ pid, id: .sessionId, kind, cwd: (.cwd // ""), started: ((.startedAt // 0) / 1000 | floor), job: (.jobId // ""), parked: (.parkedJobId // ""), title: (.name // ""), status: (.status // "") }' "$file" 2>/dev/null || true
       done | jq -sc '.'
     )
 
@@ -265,6 +265,8 @@ case "${1:-list}" in
       done <<<"$recent" | head -n "$MOST" | jq -sc '.'
     )
 
+    # Nor does one in tmux show in its title that it is at work: there the
+    # mark stays the idle one. So it too is asked through its record.
     # A window on a background session has no title of its own, the terminal
     # saying only "foot", so the session's own title names it until one is
     # given by hand; and no mark in it to say whether the session is at work,
@@ -274,11 +276,11 @@ case "${1:-list}" in
         open: ($open | with_entries(select(.key | startswith("0x"))) | with_entries(.value as $session | ($live | map(select(.id == $session.id)) | first) as $running
           | .value = { id: $session.id, last: $session.last, reply: ($session.reply // ""), tmux: ($session.tmux // ""),
                        name: ($names[$session.id] // (if $running.kind == "bg" then ($running.title // "") else "" end)),
-                       record: (if $running.kind == "bg" then "\($dir)/sessions/\($running.pid).json" else "" end),
+                       record: (if $running.kind == "bg" or ($session.tmux // "") != "" then "\($dir)/sessions/\($running.pid).json" else "" end),
                        cwd: ($running.cwd // ""), age: ($now - ($running.started // $now)) })),
         closed: ([ $open | to_entries[] | select(.key | startswith("kept:")) | .value as $session
                    | ($live | map(select(.id == $session.id)) | first) as $running
-                   | { id: $session.id, alive: true, tmux: $session.tmux, pane: $session.pane, last: $session.last, reply: $session.reply,
+                   | { id: $session.id, alive: true, tmux: $session.tmux, pane: $session.pane, status: ($running.status // ""), last: $session.last, reply: $session.reply,
                        title: (if $session.title != "" then $session.title elif $session.last != "" then $session.last[0:80] else "Claude Code" end),
                        cwd: ($running.cwd // ""), ago: 0, name: ($names[$session.id] // "") } ]
                  + ($closed | map(. + { name: ($names[.id] // "") })))

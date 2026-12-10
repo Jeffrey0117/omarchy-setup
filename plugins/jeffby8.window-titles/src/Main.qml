@@ -175,6 +175,8 @@ Item {
   // through `claude attach`, leaves the title alone, and is asked through the
   // record Claude Code keeps of it instead.
   property var recordStates: ({})
+  // The list, while it is up, follows a session starting or finishing at once.
+  onRecordStatesChanged: if (root.sessionsShown) root.sessionList = root.readSessions()
   function stateOf(address) {
     var entry = root.entryOf(address)
     return entry && entry.record ? (root.recordStates[entry.record] || "") : ""
@@ -433,7 +435,7 @@ Item {
           where: folder + "  ·  沒有視窗，在背景",
           last: String(past.last || ""),
           reply: String(past.reply || ""),
-          busy: TitlesModel.isBusy(pane),
+          busy: TitlesModel.isBusy(pane) || String(past.status || "") === "busy",
           done: false,
           hue: 0,
           focused: false
