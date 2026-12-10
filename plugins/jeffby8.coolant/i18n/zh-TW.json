@@ -1,1 +1,5 @@
-{ "tooltip.hot": "%1°C。%2 點一下處理。", "tooltip.hog": "%1 點一下處理。" }
+{
+  "tooltip.hot": "%1°C。%2 點一下處理。",
+  "tooltip.hog": "%1 點一下處理。",
+  "tooltip.ok": "CPU %1°C，到 %2°C 會變紅。"
+}

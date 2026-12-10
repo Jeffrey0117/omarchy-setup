@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Watches the CPU's temperature and what is using it, and says when something
-wants dealing with: one JSON line on stdout each time that changes, and the
+wants dealing with: one JSON line on stdout each time that or the temperature changes, and the
 same in $XDG_RUNTIME_DIR/coolant/alert.json for coolant.sh to act on. It only
 ever reports; nothing is stopped from here."""
 import glob
@@ -125,7 +125,7 @@ def main():
 
         hot = hot_since is not None and moment - hot_since >= conf["tempSeconds"] - 1
         hogging = busiest in hog_since and moment - hog_since[busiest] >= conf["hogSeconds"] - 1
-        alert = {"level": "ok", "temp": round(degrees) if degrees is not None else None}
+        alert = {"level": "ok", "temp": round(degrees) if degrees is not None else None, "limit": conf["tempLimit"]}
         if (hot or hogging) and busiest is not None:
             name, share = now[busiest][1], round(usage[busiest])
             single = share >= 40
@@ -138,10 +138,12 @@ def main():
                 reason = "%s 佔用 %d%% CPU。" % (name, share)
                 key = "%s:%d" % (action, busiest)
             if not snoozed(key):
-                alert = {"level": "hot" if hot else "hog", "temp": alert["temp"], "reason": reason, "pid": busiest,
+                alert = {"level": "hot" if hot else "hog", "temp": alert["temp"], "limit": conf["tempLimit"], "reason": reason, "pid": busiest,
                          "name": name, "cpu": share, "action": action, "label": label, "key": key,
                          "command": command_line(busiest)[:160], "snoozeMinutes": conf["snoozeMinutes"]}
-        shown = {key: alert.get(key) for key in ("level", "key", "action")}
+        # The bar shows the temperature all the time, so a change of a degree
+        # is a change worth a line too.
+        shown = {key: alert.get(key) for key in ("level", "key", "action", "temp", "limit")}
         if shown != last:
             last = shown
             publish(alert)

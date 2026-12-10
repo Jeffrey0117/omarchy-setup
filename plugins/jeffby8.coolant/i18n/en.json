@@ -1,1 +1,5 @@
-{ "tooltip.hot": "%1°C. %2 Click to deal with it.", "tooltip.hog": "%1 Click to deal with it." }
+{
+  "tooltip.hot": "%1°C. %2 Click to deal with it.",
+  "tooltip.hog": "%1 Click to deal with it.",
+  "tooltip.ok": "CPU %1°C. The light turns red at %2°C."
+}
