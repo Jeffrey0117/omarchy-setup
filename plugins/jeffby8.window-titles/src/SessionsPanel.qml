@@ -232,10 +232,14 @@ PanelWindow {
         var onDraft = !!session && !!session.draft
         // What it was asked goes on showing as said and not yet answered:
         // the session's own record has neither that nor an answer yet.
-        var carried = {}
-        for (var held in sent) carried[held] = sent[held]
-        carried[come] = { text: draftText, reply: String(sessions[n].reply || ""), last: String(sessions[n].last || ""), ran: false }
-        sent = carried
+        // Unless its record already has what was said: then the record
+        // itself shows it, answered or not, and nothing need stand in.
+        if (String(sessions[n].last || "").trim() !== draftText.trim()) {
+          var carried = {}
+          for (var held in sent) carried[held] = sent[held]
+          carried[come] = { text: draftText, reply: String(sessions[n].reply || ""), last: String(sessions[n].last || ""), ran: false }
+          sent = carried
+        }
         sentAt = Date.now()
         now = sentAt
         keysBefore = null
@@ -257,7 +261,13 @@ PanelWindow {
       if (!entry || one.closed) continue
       var answered = String(one.reply || "") !== entry.reply
       var recorded = String(one.last || "") !== entry.last
-      if (one.busy && !entry.ran) {
+      // Its record now has what was said, where it had something else
+      // before: the record shows it from here on, with its answer or without.
+      var caught = String(one.last || "").trim() === entry.text.trim() && entry.last.trim() !== entry.text.trim()
+      if (caught) {
+        delete next[one.address || one.id]
+        changed = true
+      } else if (one.busy && !entry.ran) {
         next[one.address || one.id] = { text: entry.text, reply: entry.reply, last: entry.last, ran: true }
         changed = true
       } else if ((answered && recorded) || (entry.ran && !one.busy)) {
