@@ -11,6 +11,8 @@ git clone https://github.com/Jeffrey0117/omarchy-setup.git ~/Projects/omarchy-se
 
 Needs `gcc`, `wayland-scanner` and `pkg-config` (`sudo pacman -S --needed base-devel wayland`).
 
+To have Claude Code do all of it, the packages and the per-machine settings included, open it in this folder and say: **read SETUP.md and set this machine up**.
+
 ## What is here
 
 | Path | What |
