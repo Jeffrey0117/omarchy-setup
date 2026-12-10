@@ -362,7 +362,7 @@ PanelWindow {
   property var readThrough: ({})
   property bool justIn: false
   Timer { id: cameIn; interval: 2500; onTriggered: panel.justIn = false }
-  Timer { id: settled; interval: 400; onTriggered: panel.unsettled = false }
+  Timer { id: settled; interval: 400; onTriggered: { panel.unsettled = false; if (view.held()) view.toEnd(); else view.note() } }
 
   property string readingFamily: "Noto Sans CJK TC"
   property int readingSize: 14
@@ -805,10 +805,38 @@ PanelWindow {
           anchors.verticalCenter: parent.verticalCenter
           width: panel.rowHeight - Style.space(16)
           height: width
-          radius: width / 2
-          color: Util.alpha(row.tint, row.modelData.closed ? 0.14 : 0.28)
-          border.width: row.answered ? Math.max(1, Style.space(2)) : 0
-          border.color: panel.lampDone
+          // What state it is in is told by the face itself, as there is no
+          // heading over the rows to say it: a round with a yellow ring
+          // beating and three dots at its corner is at work; a green ring and
+          // a tick is an answer not yet read; a plain round has been read; a
+          // rounded square is in the background; an empty outline is closed.
+          radius: row.modelData.kept && !row.modelData.closed ? Style.space(7) : width / 2
+          color: row.modelData.closed ? "transparent" : Util.alpha(row.tint, 0.28)
+          border.width: row.working || row.answered ? Math.max(2, Style.space(3)) : row.modelData.closed ? 1 : 0
+          border.color: row.working ? Util.alpha(panel.lampWorking, panel.beat ? 1 : 0.35) : row.answered ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.35)
+
+          Rectangle {
+            id: badge
+            visible: row.working || row.answered
+            width: Math.round(face.width * 0.44)
+            height: width
+            radius: width / 2
+            x: face.width - width * 0.72
+            y: face.height - height * 0.72
+            color: row.working ? panel.lampWorking : panel.lampDone
+            border.width: Math.max(1, Style.space(2))
+            border.color: Commons.Color.background
+            Text {
+              textFormat: Text.PlainText
+              anchors.centerIn: parent
+              text: row.working ? "⋯" : "✓"
+              color: "#0f1720"
+              font.family: Style.font.family
+              font.pixelSize: Math.round(badge.height * 0.62)
+              font.bold: true
+              opacity: row.working && !panel.beat ? 0.45 : 1
+            }
+          }
 
           Text {
             textFormat: Text.PlainText
@@ -1050,10 +1078,17 @@ PanelWindow {
         function settle() { if (panel.stale && saidCard.visible) contentY = Math.max(0, Math.min(saidCard.y, contentHeight - height)); else if (panel.stale) toEnd(); else if (panel.readThrough[panel.chosenKey] === panel.shownReply && panel.shownKey === panel.chosenKey) toEnd(); else contentY = 0 }
         // An answer read down to its end is at its end the next time it is
         // come to; scrolled back up, or with another answer, it is at its start.
-        onContentYChanged: {
+        // Whether the answer on show is one read to its end.
+        function held() {
+          return !panel.stale && panel.chosenKey !== "" && panel.shownKey === panel.chosenKey && panel.readThrough[panel.chosenKey] === panel.shownReply
+        }
+        // Taken down as it is scrolled, and once more as the view comes to
+        // rest: End pressed while an answer was still being laid out was
+        // not taken down at all.
+        function note() {
           if (panel.unsettled || !panel.shownNow || panel.stale || panel.chosenKey === "" || panel.shownKey !== panel.chosenKey) return
           if (!panel.session || String(panel.session.reply || "") !== panel.shownReply) return
-          var through = contentHeight > height + 1 && contentY >= contentHeight - height - 2
+          var through = contentHeight > height + 1 && contentY >= contentHeight - height - Style.space(8)
           var was = panel.readThrough[panel.chosenKey] === panel.shownReply
           if (through === was) return
           var next = Object.assign({}, panel.readThrough)
@@ -1061,12 +1096,18 @@ PanelWindow {
           else delete next[panel.chosenKey]
           panel.readThrough = next
         }
+        onContentYChanged: note()
+        // The line typed into growing takes height from the view: an answer
+        // at its end stays at its end.
+        onHeightChanged: if (!panel.unsettled && held()) toEnd()
         function page(direction) {
           contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), contentY + direction * height * 0.8))
         }
-        // Only as another answer comes on show, and while it is being laid
-        // out: where it has been scrolled to since is left alone.
-        onContentHeightChanged: if (panel.unsettled) settle()
+        // As another answer comes on show, and while it is being laid out,
+        // it goes to where it is read from. After that where it has been
+        // scrolled to is left alone, but for one read to its end: what is
+        // laid out late under it is not to leave it short of its end.
+        onContentHeightChanged: if (panel.unsettled) settle(); else if (held()) toEnd()
 
         Column {
           id: words
