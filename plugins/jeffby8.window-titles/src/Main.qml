@@ -513,6 +513,24 @@ Item {
     root.sessionList = root.readSessions()
   }
 
+  // Starts a session from the list. With something to ask, it runs in tmux
+  // with no window and is asked that at once: it turns up in the list a few
+  // seconds on, once Claude Code has made its record. With nothing to ask,
+  // a terminal window is opened on a new one.
+  function startSession(text) {
+    if (!text) root.sessionsShown = false
+    Quickshell.execDetached([root.helper, "new", text])
+    startedRead.count = 0
+    startedRead.restart()
+  }
+  Timer {
+    id: startedRead
+    property int count: 0
+    interval: 1500
+    repeat: true
+    onTriggered: { root.readKnown(); if (++count >= 6) stop() }
+  }
+
   function closeSession(session) {
     // One kept in tmux would go on without its window: closing it from here
     // means ending it, and its window goes with it.
@@ -603,6 +621,7 @@ Item {
       yielding: root.yielding
       onPicked: function(session) { root.goToSession(session) }
       onRenamed: function(session, name) { root.rename(session, name) }
+      onStarted: function(text) { root.startSession(text) }
       onCloseAsked: function(session) { root.closeSession(session) }
       onSaid: function(session, text) { root.say(session, text) }
       onSeen: function(session) { root.looked(session) }

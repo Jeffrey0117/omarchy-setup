@@ -14,6 +14,9 @@
 # on the way to tmux, runs Claude Code the ordinary way.
 #
 #   CT_PLAIN=1 claude    the ordinary way, this once
+#   CT_DETACHED=1 ct ... started with no terminal and not attached to: the
+#                        sessions list starts one so, to be said things to
+#                        from there. Prints the tmux session's name.
 
 set -u
 
@@ -27,7 +30,9 @@ plain() {
   exec "$real" "$@"
 }
 
-[[ -z ${TMUX:-} && -z ${CT_PLAIN:-} && -t 0 && -t 1 ]] || plain "$@"
+if [[ -z ${CT_DETACHED:-} ]]; then
+  [[ -z ${TMUX:-} && -z ${CT_PLAIN:-} && -t 0 && -t 1 ]] || plain "$@"
+fi
 command -v tmux >/dev/null || plain "$@"
 
 # Printing and going, the background, and the subcommands are not sessions to
@@ -69,6 +74,11 @@ start=("${tm[@]}" new-session -d -s "$name" -c "$PWD" -x "$(tput cols 2>/dev/nul
 if ! "${scope[@]}" "${start[@]}" 2>/dev/null; then
   # Once more without the slice, then the ordinary way.
   "${start[@]}" 2>/dev/null || plain "$@"
+fi
+
+if [[ -n ${CT_DETACHED:-} ]]; then
+  echo "$name"
+  exit 0
 fi
 
 exec "${tm[@]}" attach-session -t "=$name"

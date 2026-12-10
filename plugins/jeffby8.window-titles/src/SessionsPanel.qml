@@ -35,6 +35,7 @@ PanelWindow {
     Qt.callLater(place)
     if (!shownNow) return
     naming = false
+    starting = false
     more = false
     sure = ""
     withClosed = false
@@ -50,6 +51,8 @@ PanelWindow {
   signal picked(var session)
   signal dismissed()
   signal renamed(var session, string name)
+  // A new session is asked for: with what to ask it first, or with nothing.
+  signal started(string text)
   signal said(var session, string text)
   signal closeAsked(var session)
   // The chosen session's answer has been on show long enough to be read.
@@ -174,6 +177,10 @@ PanelWindow {
 
   // The line is taking a name for the session rather than something to say.
   property bool naming: false
+  // Ctrl + N: the line is taking the first thing to ask a new session.
+  property bool starting: false
+  // A session started from here is chosen as soon as it turns up.
+  property var keysBefore: null
   // The session Ctrl + X was pressed on while at work: once more closes it.
   property string sure: ""
   // What was said from here, by window: { text, reply, last, ran }, with the
@@ -186,6 +193,11 @@ PanelWindow {
     // Brought up before the sessions were read: settle the order now.
     if (shownNow && order.length === 0 && sessions.length) arrange()
     else if (shownNow) resettle()
+    if (keysBefore) {
+      for (var n = 0; n < shown.length; n++) {
+        if (!shown[n].closed && !keysBefore[keyOf(shown[n])]) { chosen = n; keysBefore = null; break }
+      }
+    }
     var next = {}
     var changed = false
     for (var key in sent) next[key] = sent[key]
@@ -288,9 +300,19 @@ PanelWindow {
   }
 
   function enter() {
-    if (!session) { dismissed(); return }
     var text = field.text.trim()
-    if (naming) {
+    if (!session && !starting) { dismissed(); return }
+    if (starting) {
+      starting = false
+      field.text = ""
+      if (text !== "") {
+        var before = {}
+        for (var b = 0; b < shown.length; b++) before[keyOf(shown[b])] = true
+        keysBefore = before
+        sentNow.restart()
+      }
+      started(text)
+    } else if (naming) {
       renamed(session, text)
       naming = false
       field.text = ""
@@ -700,7 +722,7 @@ PanelWindow {
         height: field.height + Style.space(20)
         color: "transparent"
         border.width: Math.max(1, Style.space(2))
-        border.color: panel.naming ? Commons.Color.foreground : panel.tint
+        border.color: panel.naming || panel.starting ? Commons.Color.foreground : panel.tint
 
         // The moment of sending: the line it was typed in lights for an
         // instant, and what was said rises into place above.
@@ -722,8 +744,8 @@ PanelWindow {
           textFormat: Text.PlainText
           x: Style.space(12)
           anchors.verticalCenter: parent.verticalCenter
-          text: panel.naming ? "改名" : panel.glyphSent
-          color: panel.naming ? Util.alpha(Commons.Color.foreground, 0.7) : panel.tint
+          text: panel.starting ? "新對話" : panel.naming ? "改名" : panel.glyphSent
+          color: panel.starting ? Commons.Color.foreground : panel.naming ? Util.alpha(Commons.Color.foreground, 0.7) : panel.tint
           font.family: Style.font.family
           font.pixelSize: Style.font.body
           font.bold: true
@@ -734,7 +756,8 @@ PanelWindow {
           x: field.x
           anchors.verticalCenter: parent.verticalCenter
           visible: field.text === "" && field.preeditText === ""
-          text: !panel.session ? ""
+          text: panel.starting ? "第一句要問什麼？Enter 在背景開始　　留空按 Enter 開一個新視窗"
+            : !panel.session ? ""
             : panel.naming ? "給這個對話取個名字，留空就用回 Claude 取的"
             : panel.session.closed ? "Enter 把它接回來"
             : panel.session.kept && !panel.session.tmux ? "Enter 開一個視窗接回它"
@@ -753,7 +776,7 @@ PanelWindow {
           anchors.verticalCenter: parent.verticalCenter
           focus: true
           clip: true
-          maximumLength: panel.naming ? 60 : 2000
+          maximumLength: panel.naming ? 60 : 4000
           color: Commons.Color.foreground
           selectionColor: Util.alpha(Commons.Color.foreground, 0.3)
           font.family: panel.readingFamily
@@ -784,7 +807,8 @@ PanelWindow {
                 panel.arrange()
               }
             } else if (event.key === Qt.Key_Escape) {
-              if (panel.naming) { panel.naming = false; field.text = "" }
+              if (panel.starting) { panel.starting = false; field.text = "" }
+              else if (panel.naming) { panel.naming = false; field.text = "" }
               else if (field.text !== "") field.text = ""
               else panel.dismissed()
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -803,6 +827,10 @@ PanelWindow {
               view.toEnd()
             } else if (event.key === Qt.Key_Home && (control || field.text === "")) {
               view.contentY = 0
+            } else if (control && event.key === Qt.Key_N) {
+              panel.naming = false
+              panel.starting = !panel.starting
+              field.text = ""
             } else if (control && event.key === Qt.Key_K) {
               panel.more = true
             } else {
@@ -821,7 +849,7 @@ PanelWindow {
       y: parent.height - height - Style.space(12)
       text: panel.more
         ? "R 改名　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　其他鍵返回"
-        : "↑↓ 看下一封　　Home End 頭尾　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
+        : "↑↓ 看下一封　　Ctrl+N 新對話　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
       color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption

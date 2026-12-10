@@ -10,6 +10,8 @@
 #   sessions resume <id> <cwd>  Open a terminal there with the session resumed
 #   sessions send <address> <text> [tmux]  Say something to the session in a window
 #   sessions end <tmux>         End a session kept in tmux that has no window
+#   sessions new [text]         Start a session: asked the text at once, in tmux with no window;
+#                               with no text, in a terminal window of its own
 #   sessions close <address>    Close a window: at once, unless it holds a session kept in tmux,
 #                               when the plugin asks first whether the session is to end
 #
@@ -143,6 +145,29 @@ case "${1:-list}" in
       wl-copy --clear
     fi
     rm -f "$held"
+    ;;
+
+  new)
+    text=${2:-}
+    ct="$(dirname "$(readlink -f "$0")")/../../../bin/ct"
+    cd "$HOME"
+    if [[ -z $text ]]; then
+      exec setsid -f omarchy-launch-terminal --dir="$HOME" -- bash -ic "claude; exec bash"
+    fi
+    kept=$(CT_DETACHED=1 "$ct" "$text" | tail -n 1)
+    [[ $kept =~ $SAFE ]] || exit 1
+    # Claude Code asks whether the folder is trusted before it starts, and in
+    # the home folder asks every time. That is for the person to answer, and
+    # with no window nobody can: so a window is opened on the session.
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+      sleep 0.5
+      tm has-session -t "=$kept" || exit 0
+      if tm capture-pane -p -t "=$kept:" | grep -q 'trust this folder'; then
+        exec setsid -f omarchy-launch-terminal --dir="$HOME" -- tmux -L claude attach -t "=$kept"
+      fi
+      # Its own line to type in is up: it has started.
+      tm capture-pane -p -t "=$kept:" | grep -q '^❯\|^>' && exit 0
+    done
     ;;
 
   end)
