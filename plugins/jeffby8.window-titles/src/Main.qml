@@ -543,16 +543,24 @@ Item {
     Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ window = 'address:" + target + "' })"])
   }
 
+  // Made once, a little after the shell starts, and from then on only shown
+  // and hidden: making it takes near half a second, which was felt on every
+  // opening.
+  property bool sessionsMade: false
+  Timer { interval: 4000; running: true; onTriggered: root.sessionsMade = true }
+  onSessionsShownChanged: if (sessionsShown) sessionsMade = true
+
   LazyLoader {
-    active: root.sessionsShown
+    active: root.sessionsMade
 
     SessionsPanel {
       service: root
+      shownNow: root.sessionsShown
       sessions: root.sessionList
       yielding: root.yielding
       // Starts on the session after the one in use: Enter alone goes on to
       // the next.
-      chosen: {
+      start: {
         for (var i = 0; i < root.sessionList.length; i++) {
           if (root.sessionList[i].focused) return (i + 1) % root.sessionList.length
         }

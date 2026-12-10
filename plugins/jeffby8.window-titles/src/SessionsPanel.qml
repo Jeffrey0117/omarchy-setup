@@ -21,6 +21,23 @@ PanelWindow {
   // { closed, address, id, title, named, where, last, reply, busy, done, hue }
   property var sessions: []
   property int chosen: 0
+  // The session to start on, each time the list is brought up.
+  property int start: 0
+  // The list is kept made and only shown and hidden; each showing starts
+  // afresh.
+  property bool shownNow: false
+  visible: shownNow
+  onShownNowChanged: {
+    if (!shownNow) return
+    chosen = start
+    naming = false
+    more = false
+    sure = ""
+    withClosed = false
+    field.text = ""
+    field.forceActiveFocus()
+    view.toEnd()
+  }
   // The keyboard is let go for a moment while something said is put into a
   // session's window, which has to hold it to take the paste.
   property bool yielding: false
