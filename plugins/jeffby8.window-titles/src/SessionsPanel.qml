@@ -7,7 +7,9 @@ import qs.Commons as Commons
 import "Markdown.js" as Markdown
 
 // Every Claude Code session, as an inbox. On the left the sessions, each in
-// the colour its window's label has, set out as mail is: the answers not yet
+// the colour its window's label has, a row set out as a chat list's is (a
+// face, the name, and under it how its answer begins) and the rows in the
+// order mail is: the answers not yet
 // read on top, then the ones sent off and at work, then the ones read and
 // waiting to be answered, then the ones closed lately. Opening it is reading
 // what has come in, top to bottom. On the right the chosen one: what was last
@@ -122,8 +124,7 @@ PanelWindow {
     chosen = 0
   }
   // The one thing that moves a row while the list is up: a session starting
-  // or finishing its work, since a heading that says "at work" over one that
-  // has finished is simply wrong. Only those rows change tray; the rest keep
+  // or finishing its work, so that the ones at work stay together. Only those rows change tray; the rest keep
   // theirs and their order, and the row chosen stays the one chosen.
   // Not while the list is being gone through: a row moving as Down is
   // pressed puts the next press somewhere unexpected. It waits for the keys
@@ -174,22 +175,12 @@ PanelWindow {
     }
     return out
   }
-  function trayAt(index) {
-    var one = shown[index]
-    return one ? (settledTray[keyOf(one)] || trayOf(one)) : ""
-  }
-  function trayName(tray) {
-    return tray === "draft" ? "新對話" : tray === "new" ? "新回覆" : tray === "read" ? "已讀・等你回" : tray === "working" ? "已送出・在跑" : "已關閉"
-  }
   readonly property int newCount: sessions.filter(function(one) { return trayOf(one) === "new" }).length
   readonly property int workingCount: sessions.filter(function(one) { return trayOf(one) === "working" }).length
 
-  // Nerd Font glyphs: inbox, unread and read mail, a paper plane, an archive.
+  // Nerd Font glyphs: an inbox, a paper plane.
   readonly property string glyphInbox: "\u{F0687}"
-  readonly property string glyphNew: "\u{F01EE}"
-  readonly property string glyphRead: "\u{F05EF}"
   readonly property string glyphSent: "\u{F048A}"
-  readonly property string glyphClosed: "\u{F120E}"
   readonly property int closedCount: sessions.length - sessions.filter(function(one) { return !one.closed }).length
   readonly property int at: shown.length ? Math.min(Math.max(chosen, 0), shown.length - 1) : -1
   readonly property var session: at >= 0 ? shown[at] : null
@@ -367,6 +358,8 @@ PanelWindow {
   }
   property string shownKey: ""
   property string shownReply: ""
+  // Which answers have been read to their end: a session's key to that answer.
+  property var readThrough: ({})
   property bool justIn: false
   Timer { id: cameIn; interval: 2500; onTriggered: panel.justIn = false }
   Timer { id: settled; interval: 400; onTriggered: panel.unsettled = false }
@@ -398,9 +391,52 @@ PanelWindow {
   // The lamps: at work, and answered.
   readonly property color lampWorking: "#f0c64a"
   readonly property color lampDone: "#5fd17a"
-  readonly property int rowHeight: Style.font.body + Style.space(22)
-  readonly property int trayHeight: Style.font.caption + Style.space(16)
+  // A row is set out as one in a chat list: a face, the session's name, and
+  // under it what it last said.
+  readonly property int rowHeight: Style.font.body + Style.font.bodySmall + Style.space(30)
   readonly property int listWidth: Style.space(300)
+
+  // The face is a letter: the first of the name that is one.
+  function initial(title) {
+    var letters = Array.from(String(title || ""))
+    for (var i = 0; i < letters.length; i++) {
+      var one = letters[i]
+      if (/[0-9]/.test(one) || one.toLowerCase() !== one.toUpperCase() || one.codePointAt(0) >= 0x2E80) return one.toUpperCase()
+    }
+    return "·"
+  }
+  // An answer's first line of words, its marks taken off: with the
+  // conclusion written first, that line is the conclusion.
+  function gist(text) {
+    var lines = String(text || "").split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      if (/^\s*(```|~~~)/.test(lines[i]) || /^[\s|:\-]+$/.test(lines[i])) continue
+      var line = lines[i].replace(/^\s*(#+|[-*+]|\d+[.)]|>)\s+/, "").replace(/[*_`|]/g, "").trim()
+      if (line !== "") return line.slice(0, 160)
+    }
+    return ""
+  }
+  function flat(text) { return String(text || "").replace(/\s+/g, " ").trim().slice(0, 160) }
+  // What stands under a session's name: at work, "正在輸入…"; said to and
+  // not yet answered, what was said; otherwise how its answer begins.
+  function preview(one) {
+    if (one.draft) return String(one.where || "")
+    if (one.closed) return gist(one.reply) || String(one.where || "") || "已關閉"
+    if (one.busy) return "正在輸入…"
+    var held = sent[keyOf(one)]
+    if (held && String(one.reply || "") === held.reply) return "你：" + flat(held.text)
+    if (one.stale && one.last) return "你：" + flat(one.last)
+    return gist(one.reply) || (one.last ? "你：" + flat(one.last) : "還沒有回覆")
+  }
+  // How long ago an answer came, as a chat list says it. The clock moves
+  // only while the list is up.
+  property real clock: Date.now()
+  Timer { interval: 30000; repeat: true; triggeredOnStart: true; running: panel.shownNow; onTriggered: panel.clock = Date.now() }
+  function ago(at) {
+    if (!at) return ""
+    var seconds = Math.max(0, (clock - at) / 1000)
+    return seconds < 60 ? "剛剛" : seconds < 3600 ? Math.floor(seconds / 60) + " 分" : seconds < 86400 ? Math.floor(seconds / 3600) + " 時" : Math.floor(seconds / 86400) + " 天"
+  }
 
   // With several at work, two keys go round them without the list being
   // looked through. Tab: to the next one that has finished and not been
@@ -741,102 +777,108 @@ PanelWindow {
         // A closed session has no window, and so no colour.
         readonly property color tint: modelData.closed || modelData.kept ? Util.alpha(Commons.Color.foreground, 0.62) : Qt.hsla(modelData.hue, 0.7, 0.66, 1)
         readonly property bool here: index === panel.at
-        // The first of its tray carries the tray's name above it.
-        readonly property string tray: panel.trayAt(index)
-        readonly property bool leads: index === 0 || panel.trayAt(index - 1) !== tray
         readonly property bool working: !modelData.closed && !!modelData.busy
         readonly property bool answered: !modelData.closed && !modelData.busy && !!modelData.done
+        readonly property string saying: panel.preview(modelData)
 
         width: list.width
-        height: panel.rowHeight + (leads ? panel.trayHeight : 0)
+        height: panel.rowHeight
         color: "transparent"
-        Binding { target: panel; property: "markY"; value: row.y + row.height - panel.rowHeight; when: row.here }
+        Binding { target: panel; property: "markY"; value: row.y; when: row.here }
+
+        MouseArea {
+          anchors.fill: parent
+          hoverEnabled: true
+          onPositionChanged: function(mouse) {
+            var at = mapToItem(null, mouse.x, mouse.y)
+            panel.hoverTo(row.index, Math.round(at.x), Math.round(at.y))
+          }
+          onClicked: { panel.goTo(row.index); field.forceActiveFocus() }
+          onDoubleClicked: panel.picked(row.modelData)
+        }
+
+        // The face: a round in the window's colour, the name's first letter
+        // in it.
+        Rectangle {
+          id: face
+          x: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          width: panel.rowHeight - Style.space(16)
+          height: width
+          radius: width / 2
+          color: Util.alpha(row.tint, row.modelData.closed ? 0.14 : 0.28)
+          border.width: row.answered ? Math.max(1, Style.space(2)) : 0
+          border.color: panel.lampDone
+
+          Text {
+            textFormat: Text.PlainText
+            anchors.centerIn: parent
+            text: panel.initial(row.modelData.title)
+            color: row.tint
+            font.family: panel.readingFamily
+            font.pixelSize: Math.round(face.height * 0.46)
+            font.bold: true
+          }
+        }
 
         Text {
-          visible: row.leads
+          id: stamp
           textFormat: Text.PlainText
-          x: Style.space(8)
-          y: Style.space(8)
-          text: panel.trayName(row.tray)
-          color: row.tray === "new" ? panel.lampDone : row.tray === "working" ? panel.lampWorking : Util.alpha(Commons.Color.foreground, 0.5)
+          anchors.right: parent.right
+          anchors.rightMargin: Style.space(12)
+          anchors.baseline: name.baseline
+          text: row.modelData.closed || row.working ? "" : row.answered ? panel.ago(row.modelData.doneAt) : row.modelData.kept ? "背景" : ""
+          color: row.answered ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.4)
           font.family: Style.font.family
           font.pixelSize: Style.font.caption
-          font.bold: true
+          font.bold: row.answered
         }
 
+        Text {
+          id: name
+          textFormat: Text.PlainText
+          x: face.x + face.width + Style.space(12)
+          y: Math.round((parent.height - height - under.height - Style.space(4)) / 2)
+          width: parent.width - x - stamp.width - Style.space(22)
+          text: row.modelData.title
+          elide: Text.ElideRight
+          maximumLineCount: 1
+          color: row.tint
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          // Unread is bold, as in any inbox.
+          font.bold: row.answered || row.here
+        }
+
+        // An answer not yet read: a dot at the row's end, as a chat list
+        // marks one.
         Rectangle {
-          id: line
-          y: row.leads ? panel.trayHeight : 0
-          width: parent.width
-          height: panel.rowHeight
-          color: "transparent"
-
-          MouseArea {
-            anchors.fill: parent
-            hoverEnabled: true
-            onPositionChanged: function(mouse) {
-              var at = mapToItem(null, mouse.x, mouse.y)
-              panel.hoverTo(row.index, Math.round(at.x), Math.round(at.y))
-            }
-            onClicked: { panel.goTo(row.index); field.forceActiveFocus() }
-            onDoubleClicked: panel.picked(row.modelData)
-          }
-
-          // The window's colour down the row's left edge.
-          Rectangle {
-            width: Style.space(5)
-            height: parent.height - Style.space(12)
-            radius: width / 2
-            x: Style.space(6)
-            anchors.verticalCenter: parent.verticalCenter
-            color: row.tint
-          }
-
-          // As mail shows it: a sealed letter for an answer not yet read, an
-          // opened one once read, a paper plane for one sent off and at work.
-          Text {
-            id: mark
-            textFormat: Text.PlainText
-            x: Style.space(18)
-            anchors.verticalCenter: parent.verticalCenter
-            text: row.modelData.closed ? panel.glyphClosed : row.working ? panel.glyphSent : row.answered ? panel.glyphNew : panel.glyphRead
-            color: row.working ? panel.lampWorking : row.answered ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.4)
-            font.family: Style.font.family
-            font.pixelSize: Math.round(Style.font.body * 1.15)
-
-            opacity: row.working && !panel.beat ? 0.4 : 1
-          }
-
-          Text {
-            id: name
-            textFormat: Text.PlainText
-            x: mark.x + mark.width + Style.space(10)
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - x - state.width - Style.space(20)
-            text: row.modelData.title
-            elide: Text.ElideRight
-            maximumLineCount: 1
-            color: row.tint
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            // Unread is bold, as in any inbox.
-            font.bold: row.answered || row.here
-          }
-
-          Text {
-            id: state
-            textFormat: Text.PlainText
-            anchors.right: parent.right
-            anchors.rightMargin: Style.space(12)
-            anchors.verticalCenter: parent.verticalCenter
-            text: row.modelData.closed ? "" : row.working ? "在跑" : row.answered ? "新" : row.modelData.kept ? "背景" : ""
-            color: row.working ? panel.lampWorking : row.answered ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.4)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            font.bold: row.answered
-          }
+          id: unread
+          visible: row.answered
+          width: Style.space(8)
+          height: width
+          radius: width / 2
+          anchors.right: parent.right
+          anchors.rightMargin: Style.space(12)
+          anchors.verticalCenter: under.verticalCenter
+          color: panel.lampDone
         }
 
+        Text {
+          id: under
+          textFormat: Text.PlainText
+          x: name.x
+          y: name.y + name.height + Style.space(4)
+          width: parent.width - x - Style.space(12) - (unread.visible ? unread.width + Style.space(8) : 0)
+          text: row.saying
+          elide: Text.ElideRight
+          maximumLineCount: 1
+          color: row.working ? panel.lampWorking : Util.alpha(Commons.Color.foreground, row.answered ? 0.92 : 0.5)
+          font.family: panel.readingFamily
+          font.pixelSize: Style.font.bodySmall
+          font.bold: row.answered
+          opacity: row.working && !panel.beat ? 0.4 : 1
+        }
       }
     }
 
@@ -1005,7 +1047,20 @@ PanelWindow {
         // With something said and not yet answered, that is at the top,
         // as the newest turn of a chat is, and under it that it is at work;
         // the answer before it is a scroll up.
-        function settle() { if (panel.stale && saidCard.visible) contentY = Math.max(0, Math.min(saidCard.y, contentHeight - height)); else if (panel.stale) toEnd(); else contentY = 0 }
+        function settle() { if (panel.stale && saidCard.visible) contentY = Math.max(0, Math.min(saidCard.y, contentHeight - height)); else if (panel.stale) toEnd(); else if (panel.readThrough[panel.chosenKey] === panel.shownReply && panel.shownKey === panel.chosenKey) toEnd(); else contentY = 0 }
+        // An answer read down to its end is at its end the next time it is
+        // come to; scrolled back up, or with another answer, it is at its start.
+        onContentYChanged: {
+          if (panel.unsettled || !panel.shownNow || panel.stale || panel.chosenKey === "" || panel.shownKey !== panel.chosenKey) return
+          if (!panel.session || String(panel.session.reply || "") !== panel.shownReply) return
+          var through = contentHeight > height + 1 && contentY >= contentHeight - height - 2
+          var was = panel.readThrough[panel.chosenKey] === panel.shownReply
+          if (through === was) return
+          var next = Object.assign({}, panel.readThrough)
+          if (through) next[panel.chosenKey] = panel.shownReply
+          else delete next[panel.chosenKey]
+          panel.readThrough = next
+        }
         function page(direction) {
           contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), contentY + direction * height * 0.8))
         }
