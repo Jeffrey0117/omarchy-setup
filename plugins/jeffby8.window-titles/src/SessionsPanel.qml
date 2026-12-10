@@ -586,7 +586,7 @@ PanelWindow {
       Text {
         id: talkTitle
         textFormat: Text.PlainText
-        width: parent.width - talkPlace.width - Style.space(12)
+        width: parent.width - talkPlace.width - Style.space(12) - (talkClose.visible ? talkClose.width + Style.space(10) : 0)
         text: panel.session ? panel.session.title : ""
         elide: Text.ElideRight
         maximumLineCount: 1
@@ -599,12 +599,47 @@ PanelWindow {
       Text {
         id: talkPlace
         textFormat: Text.PlainText
-        anchors.right: parent.right
+        anchors.right: talkClose.visible ? talkClose.left : parent.right
+        anchors.rightMargin: talkClose.visible ? Style.space(10) : 0
         anchors.baseline: talkTitle.baseline
         text: panel.session ? panel.session.where : ""
         color: Util.alpha(Commons.Color.foreground, 0.5)
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
+      }
+
+      // Closes the chosen session, as Ctrl + W does: asked twice if it is at
+      // work, the cross turning to the warning colour for the second.
+      Rectangle {
+        id: talkClose
+        readonly property bool asking: !!panel.session && panel.sure !== "" && panel.sure === (panel.session.address || panel.session.id)
+        visible: !!panel.session && !panel.session.closed
+        anchors.right: parent.right
+        anchors.verticalCenter: talkTitle.verticalCenter
+        width: asking ? closeMark.implicitWidth + Style.space(16) : height
+        height: Math.round(Style.font.body * 1.7)
+        radius: Style.space(4)
+        color: asking ? Commons.Color.urgent : closeArea.containsMouse ? Util.alpha(Commons.Color.foreground, 0.16) : "transparent"
+        border.width: 1
+        border.color: asking ? Commons.Color.urgent : Util.alpha(Commons.Color.foreground, closeArea.containsMouse ? 0.6 : 0.3)
+
+        Text {
+          id: closeMark
+          textFormat: Text.PlainText
+          anchors.centerIn: parent
+          text: talkClose.asking ? "還在跑，再按一次關掉" : "✕"
+          color: talkClose.asking ? Commons.Color.background : Util.alpha(Commons.Color.foreground, closeArea.containsMouse ? 1 : 0.6)
+          font.family: Style.font.family
+          font.pixelSize: talkClose.asking ? Style.font.caption : Style.font.bodySmall
+          font.bold: talkClose.asking
+        }
+        MouseArea {
+          id: closeArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: { panel.closeChosen(); field.forceActiveFocus() }
+        }
       }
 
       Rectangle {
