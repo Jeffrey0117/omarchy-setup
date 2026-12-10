@@ -12,6 +12,10 @@
 #   sessions end <tmux>         End a session kept in tmux that has no window
 #   sessions new [text]         Start a session: asked the text at once, in tmux with no window;
 #                               with no text, in a terminal window of its own
+#   sessions reap               When memory is short, put to rest the session longest left alone:
+#                               one kept in tmux with no window, idle, with nothing running under it
+#   sessions wake <id> <text>   Start a session put to rest again, with no window, and say that to it
+#   sessions forget <id>        Let a session put to rest go: it is closed like any other
 #   sessions close <address>    Close a window: at once, unless it holds a session kept in tmux,
 #                               when the plugin asks first whether the session is to end
 #
@@ -46,6 +50,45 @@ names() {
     echo '{}'
   fi
 }
+
+# A session just started in tmux with no window, seen through its start.
+see_started() {
+  local kept=$1
+  [[ $kept =~ $SAFE ]] || exit 1
+  # Claude Code asks whether the folder is trusted before it starts, and in
+  # the home folder asks every time. With no window nobody can answer, so
+  # for the home folder, which is where this starts them, it is answered
+  # yes here (the user's say, 2026-12-10): the second of the two choices.
+  # Should that not take, a window is opened on the session to answer in.
+  answered=0
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+    sleep 0.5
+    tm has-session -t "=$kept" || exit 0
+    if tm capture-pane -p -t "=$kept:" | grep -q 'trust this folder'; then
+      if (( answered < 2 )) && tm capture-pane -p -t "=$kept:" | grep -q '❯ No, exit'; then
+        answered=$((answered + 1))
+        tm send-keys -t "=$kept:" Down
+        sleep 0.2
+        tm capture-pane -p -t "=$kept:" | grep -q '❯ Yes, I trust this folder' && tm send-keys -t "=$kept:" Enter
+        continue
+      fi
+      exec setsid -f omarchy-launch-terminal --dir="$HOME" -- tmux -L claude attach -t "=$kept"
+    fi
+    # Its own line to type in is up: it has started.
+    tm capture-pane -p -t "=$kept:" | grep -q '^❯\|^>' && exit 0
+  done
+}
+
+# The sessions put to rest for want of memory: { <id>: { cwd } }. They stay
+# in the list as they were, and saying something to one starts it again.
+ASLEEP="$STATE_DIR/asleep.json"
+asleep() {
+  if [[ -s $ASLEEP ]] && jq -e 'type == "object"' "$ASLEEP" >/dev/null 2>&1; then cat "$ASLEEP"; else echo '{}'; fi
+}
+# Memory is given back only when it is short: less than this free, in MB.
+REAP_BELOW=${SESSIONS_REAP_BELOW_MB:-1500}
+# And only by a session left alone at least this long, in seconds.
+REAP_IDLE=${SESSIONS_REAP_IDLE:-1200}
 
 case "${1:-list}" in
   name)
@@ -155,29 +198,74 @@ case "${1:-list}" in
       exec setsid -f omarchy-launch-terminal --dir="$HOME" -- bash -ic "claude; exec bash"
     fi
     kept=$(CT_DETACHED=1 "$ct" "$text" | tail -n 1)
-    [[ $kept =~ $SAFE ]] || exit 1
-    # Claude Code asks whether the folder is trusted before it starts, and in
-    # the home folder asks every time. With no window nobody can answer, so
-    # for the home folder, which is where this starts them, it is answered
-    # yes here (the user's say, 2026-12-10): the second of the two choices.
-    # Should that not take, a window is opened on the session to answer in.
-    answered=0
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
-      sleep 0.5
-      tm has-session -t "=$kept" || exit 0
-      if tm capture-pane -p -t "=$kept:" | grep -q 'trust this folder'; then
-        if (( answered < 2 )) && tm capture-pane -p -t "=$kept:" | grep -q '❯ No, exit'; then
-          answered=$((answered + 1))
-          tm send-keys -t "=$kept:" Down
-          sleep 0.2
-          tm capture-pane -p -t "=$kept:" | grep -q '❯ Yes, I trust this folder' && tm send-keys -t "=$kept:" Enter
-          continue
-        fi
-        exec setsid -f omarchy-launch-terminal --dir="$HOME" -- tmux -L claude attach -t "=$kept"
-      fi
-      # Its own line to type in is up: it has started.
-      tm capture-pane -p -t "=$kept:" | grep -q '^❯\|^>' && exit 0
+    see_started "$kept"
+    ;;
+
+  reap)
+    free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
+    (( free < REAP_BELOW )) || exit 0
+    now=$(date +%s)
+    panes=$(tm list-panes -a -F '#{pane_pid} #{session_name}' || true)
+    attached=$(tm list-clients -F '#{session_name}' || true)
+    best=""; best_at=$now; best_id=""; best_cwd=""
+    for file in "$CLAUDE_DIR"/sessions/*.json; do
+      [[ -e $file ]] || continue
+      pid=$(basename "$file" .json)
+      [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
+      [[ $(jq -r '"\(.kind) \(.status // "")"' "$file" 2>/dev/null) == "interactive idle" ]] || continue
+      # In tmux, with no window on it.
+      parent=$pid; kept=""
+      for _ in 1 2 3 4; do
+        kept=$(awk -v pid="$parent" '$1 == pid { print $2; exit }' <<<"$panes")
+        [[ -z $kept ]] || break
+        parent=$(up "$parent")
+        [[ -n $parent && $parent -gt 1 ]] || break
+      done
+      [[ $kept =~ $SAFE ]] || continue
+      grep -qxF "$kept" <<<"$attached" && continue
+      # For trying it on one session alone.
+      [[ -z ${SESSIONS_REAP_ONLY:-} || $kept == "$SESSIONS_REAP_ONLY" ]] || continue
+      # Nothing running under it: a command it started would go with it.
+      busy=0
+      for child in $(cat "/proc/$pid/task/$pid/children" 2>/dev/null); do
+        [[ $(awk '{ print $3 }' "/proc/$child/stat" 2>/dev/null) == Z ]] || busy=1
+      done
+      (( busy == 0 )) || continue
+      id=$(jq -r '.sessionId // empty' "$file")
+      [[ $id =~ ^[0-9a-f-]{36}$ ]] || continue
+      record=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null)
+      # One that has said nothing yet has nothing to come back to.
+      [[ -n $record ]] || continue
+      at=$(stat -c %Y "$record")
+      (( now - at >= REAP_IDLE )) || continue
+      if (( at < best_at )); then best=$kept; best_at=$at; best_id=$id; best_cwd=$(jq -r '.cwd // ""' "$file"); fi
     done
+    [[ -n $best ]] || exit 0
+    mkdir -p "$STATE_DIR"
+    asleep | jq --arg id "$best_id" --arg cwd "$best_cwd" '.[$id] = { cwd: $cwd }' >"$ASLEEP.new"
+    mv "$ASLEEP.new" "$ASLEEP"
+    tm kill-session -t "=$best"
+    echo "$best_id"
+    ;;
+
+  wake)
+    id=${2:-}
+    text=${3:-}
+    [[ $id =~ ^[0-9a-f-]{36}$ && -n $text ]] || exit 1
+    ct="$(dirname "$(readlink -f "$0")")/../../../bin/ct"
+    cwd=$(asleep | jq -r --arg id "$id" '.[$id].cwd // ""')
+    [[ -d $cwd ]] || cwd=$HOME
+    cd "$cwd"
+    kept=$(CT_DETACHED=1 "$ct" --resume "$id" "$text" | tail -n 1)
+    see_started "$kept"
+    ;;
+
+  forget)
+    id=${2:-}
+    [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1
+    mkdir -p "$STATE_DIR"
+    asleep | jq --arg id "$id" 'del(.[$id])' >"$ASLEEP.new"
+    mv "$ASLEEP.new" "$ASLEEP"
     ;;
 
   end)
@@ -326,6 +414,14 @@ case "${1:-list}" in
       done <<<"$recent" | jq -Rsc 'split("\n") | map(select(. != ""))'
     )
     held=$(jq -c --argjson live "$live" '[ .[].id ] + [ $live[] | select(.kind == "interactive") | .id ]' <<<"$open")
+    # One put to rest and running again is no longer at rest.
+    resting=$(asleep)
+    awake=$(jq -c --argjson live "$live" 'with_entries(select(.key as $id | any($live[]; .id == $id) | not))' <<<"$resting")
+    if [[ $awake != "$(jq -c . <<<"$resting")" ]]; then
+      mkdir -p "$STATE_DIR"
+      echo "$awake" >"$ASLEEP.new" && mv "$ASLEEP.new" "$ASLEEP"
+      resting=$awake
+    fi
     closed=$(
       while read -r stamp file; do
         [[ -n $file ]] || continue
@@ -347,6 +443,15 @@ case "${1:-list}" in
           jq -nc --arg id "$id" --arg title "${shown:0:80}" --arg cwd "${cwd:-$HOME}" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg stale "$stale" \
             --arg status "$(jq -r --arg id "$id" 'first(.[] | select(.kind == "bg" and .id == $id) | .status) // ""' <<<"$live")" \
             '{ id: $id, alive: true, tmux: "", pane: "", status: $status, title: $title, cwd: $cwd, ago: 0, last: $last, reply: $reply, stale: ($stale == "1") }'
+          continue
+        fi
+        # One put to rest for want of memory is listed as it was, with what
+        # it last said: saying something to it starts it again.
+        if jq -e --arg id "$id" 'has($id)' <<<"$resting" >/dev/null; then
+          shown=$title
+          words
+          jq -nc --arg id "$id" --arg title "${shown:0:80}" --arg cwd "${cwd:-$HOME}" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg stale "$stale" \
+            '{ id: $id, asleep: true, title: $title, cwd: $cwd, ago: 0, last: $last, reply: $reply, stale: ($stale == "1") }'
           continue
         fi
         jq -nc --arg id "$id" --arg title "${title:0:80}" --arg cwd "${cwd:-$HOME}" --argjson ago "$((now - ${stamp%.*}))" \

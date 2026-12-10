@@ -384,7 +384,7 @@ PanelWindow {
       renamed(session, text)
       naming = false
       field.text = ""
-    } else if (session.closed || text === "" || (session.kept && !session.tmux)) {
+    } else if (session.closed || text === "" || (session.kept && !session.tmux && !session.asleep)) {
       picked(session)
     } else {
       var next = {}
@@ -864,7 +864,7 @@ PanelWindow {
             : panel.session.draft ? (panel.launching ? "啟動中，幾秒後就能接著說…" : "第一句要問什麼？　留空按 Enter 改開一個視窗")
             : panel.naming ? "給這個對話取個名字，留空就用回 Claude 取的"
             : panel.session.closed ? "Enter 把它接回來"
-            : panel.session.kept && !panel.session.tmux ? "Enter 開一個視窗接回它"
+            : panel.session.kept && !panel.session.tmux && !panel.session.asleep ? "Enter 開一個視窗接回它"
             : panel.session.kept ? "跟它說…　留空按 Enter 開一個視窗看它"
             : panel.sure !== "" ? "還在跑，再按一次 Ctrl+W 才關"
             : "跟它說…　留空按 Enter 前往"

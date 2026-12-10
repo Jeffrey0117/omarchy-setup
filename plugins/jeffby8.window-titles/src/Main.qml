@@ -451,6 +451,30 @@ Item {
         })
         continue
       }
+      // One put to rest for want of memory is a session like any other
+      // here: said something, it starts again where it was.
+      if (past.asleep) {
+        found.push({
+          closed: false,
+          kept: true,
+          asleep: true,
+          address: "",
+          tmux: "",
+          id: past.id,
+          cwd: String(past.cwd || ""),
+          title: past.name || past.title,
+          named: !!past.name,
+          where: folder + "  ·  沒有視窗，在背景",
+          last: String(past.last || ""),
+          reply: String(past.reply || ""),
+          stale: !!past.stale,
+          busy: false,
+          done: false,
+          hue: 0,
+          focused: false
+        })
+        continue
+      }
       found.push({
         closed: true,
         address: "",
@@ -476,6 +500,13 @@ Item {
   property bool yielding: false
   function say(session, text) {
     if (session.closed || !text) return
+    // One at rest is started again with it.
+    if (session.asleep) {
+      Quickshell.execDetached([root.helper, "wake", session.id, text])
+      startedRead.count = 0
+      startedRead.restart()
+      return
+    }
     // One in tmux is handed the text there, and the list keeps the keyboard.
     if (session.tmux) {
       root.toSay = { address: "-", text: text, tmux: session.tmux }
@@ -537,7 +568,17 @@ Item {
     onTriggered: { root.readKnown(); if (++count >= 6) stop() }
   }
 
+  // Memory is given back by itself, as a phone does it: when it is short,
+  // the session longest left alone, with no window and nothing running, is
+  // put to rest (helper/sessions reap). It stays in the list.
+  Timer { interval: 60000; running: true; repeat: true; onTriggered: Quickshell.execDetached([root.helper, "reap"]) }
+
   function closeSession(session) {
+    if (session.asleep) {
+      Quickshell.execDetached([root.helper, "forget", session.id])
+      afterClose.restart()
+      return
+    }
     // One kept in tmux would go on without its window: closing it from here
     // means ending it, and its window goes with it.
     if (session.tmux) {
