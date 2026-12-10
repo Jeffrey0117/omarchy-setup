@@ -96,6 +96,14 @@ PanelWindow {
     return asked !== "" && text.replace(/\s+/g, " ").indexOf(asked.slice(0, 40)) === 0 ? "" : text
   }
 
+  // What a session says is set for reading, not as a terminal: a text face
+  // at a size to read from where one sits, lines apart, and no wider than is
+  // comfortable to follow back to the start of the next. Code keeps its
+  // fixed-width face, so it lines up.
+  readonly property string readingFamily: "Noto Sans CJK TC"
+  readonly property int readingSize: Math.round(Style.font.body * 1.3)
+  readonly property int readingWidth: readingSize * 46
+
   // The lamps: at work, and answered.
   readonly property color lampWorking: "#f0c64a"
   readonly property color lampDone: "#5fd17a"
@@ -155,7 +163,7 @@ PanelWindow {
     visible: panel.shownNow
     anchors.centerIn: parent
     width: Math.min(parent.width - Style.space(40), Style.space(1220))
-    height: Math.min(parent.height - Style.space(70), Style.space(660))
+    height: Math.min(parent.height - Style.space(56), Style.space(700))
     color: Commons.Color.background
     border.width: Math.max(1, Style.space(2))
     border.color: Commons.Color.foreground
@@ -297,7 +305,7 @@ PanelWindow {
         maximumLineCount: 1
         color: panel.tint
         font.family: Style.font.family
-        font.pixelSize: Style.font.subtitle
+        font.pixelSize: Math.round(Style.font.body * 1.35)
         font.bold: true
       }
 
@@ -337,27 +345,28 @@ PanelWindow {
 
         Column {
           id: words
-          width: view.width
-          spacing: Style.space(12)
+          width: Math.min(view.width, panel.readingWidth)
+          spacing: Style.space(16)
 
           // What was asked.
           Rectangle {
             visible: !!panel.session && !panel.session.closed && !!panel.session.last
             width: parent.width
-            height: asked.height + Style.space(14)
+            height: asked.height + Style.space(18)
             color: Util.alpha(Commons.Color.foreground, 0.07)
 
             Text {
               id: asked
               textFormat: Text.PlainText
-              x: Style.space(10)
-              y: Style.space(7)
-              width: parent.width - Style.space(20)
+              x: Style.space(12)
+              y: Style.space(9)
+              width: parent.width - Style.space(24)
               wrapMode: Text.Wrap
               text: panel.session && panel.session.last ? "› " + panel.session.last : ""
               color: Util.alpha(Commons.Color.foreground, 0.85)
-              font.family: Style.font.family
-              font.pixelSize: Style.font.bodySmall
+              font.family: panel.readingFamily
+              font.pixelSize: panel.readingSize - 1
+              lineHeight: 1.35
             }
           }
 
@@ -372,9 +381,9 @@ PanelWindow {
               : "還沒有回覆可以顯示。"
             color: panel.session && !panel.session.closed && panel.session.reply ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.5)
             linkColor: panel.tint
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-            lineHeight: 1.2
+            font.family: panel.readingFamily
+            font.pixelSize: panel.readingSize
+            lineHeight: 1.5
             onTextChanged: view.toEnd()
           }
 
@@ -394,8 +403,8 @@ PanelWindow {
               wrapMode: Text.Wrap
               text: "› " + panel.waiting
               color: Commons.Color.foreground
-              font.family: Style.font.family
-              font.pixelSize: Style.font.bodySmall
+              font.family: panel.readingFamily
+              font.pixelSize: panel.readingSize - 1
             }
           }
 
@@ -459,8 +468,8 @@ PanelWindow {
           maximumLength: panel.naming ? 60 : 2000
           color: Commons.Color.foreground
           selectionColor: Util.alpha(Commons.Color.foreground, 0.3)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
+          font.family: panel.readingFamily
+          font.pixelSize: panel.readingSize
 
           Keys.priority: Keys.BeforeItem
           Keys.onPressed: function(event) {

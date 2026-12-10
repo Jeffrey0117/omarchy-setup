@@ -632,6 +632,8 @@ Item {
     function rename(address: string, name: string): string { root.rename({ address: address, id: root.sessionOf(address) }, name); return "ok" }
     // For trying it without the keyboard: a window's address, then the text.
     function say(address: string, text: string): string { root.say({ closed: false, address: address, tmux: root.tmuxOf(address) }, text); return "ok" }
+    // Whether the list is on show: its window is always up, so nothing else tells.
+    function sessionsShown(): string { return root.sessionsShown ? "true" : "false" }
     function known(): string { return JSON.stringify(root.known) }
     function sessionsState(): string { return JSON.stringify(root.readSessions()) }
     function recordsState(): string { return JSON.stringify(root.recordStates) }
