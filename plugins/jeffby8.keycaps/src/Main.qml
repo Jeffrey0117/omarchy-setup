@@ -81,11 +81,31 @@ Item {
     if (event) root.keyEvent(event)
   }
 
+  // The readers there already, before this one starts: one left behind by a
+  // shell that went away is not this one coming on.
+  property int readersBefore: 0
+
   function start() {
-    if (reader.running) return
+    if (reader.running || countBefore.running) return
     root.holding = ({})
     root.loneModifier = ""
-    reader.running = true
+    countBefore.running = true
+  }
+
+  function readerCount(text) {
+    var count = parseInt(String(text).trim(), 10)
+    return isNaN(count) ? 0 : count
+  }
+
+  Process {
+    id: countBefore
+    command: ["sh", "-c", "pgrep -f -x '(/usr/bin/)?showmethekey-cli' | wc -l"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        root.readersBefore = root.readerCount(text)
+        reader.running = true
+      }
+    }
   }
 
   function stop() {
@@ -93,6 +113,7 @@ Item {
     // The reader runs as root, out of reach of a signal from here; it leaves
     // when told to on its input.
     reader.write("stop\n")
+    root.run(root.markCommand + "rm -f \"$f\"")
     root.active = false
     root.entries = []
     root.show(["Keys off"])
@@ -102,7 +123,10 @@ Item {
 
   Process {
     id: reader
-    command: ["sh", "-c", "omarchy-shell -q omarchy.polkit expect showmethekey-cli 'Keycaps needs to read the keyboard to show the keys you press'; exec pkexec showmethekey-cli"]
+    // The reader runs as root and does not leave when its input closes, so a
+    // shell that restarted used to leave it running, out of reach. The cat
+    // ahead of it ends when the shell does, and "stop" then follows it in.
+    command: ["sh", "-c", "omarchy-shell -q omarchy.polkit expect showmethekey-cli 'Keycaps needs to read the keyboard to show the keys you press'; (cat; echo stop) | pkexec showmethekey-cli"]
     stdinEnabled: true
     stdout: SplitParser {
       onRead: function(line) {
@@ -120,8 +144,20 @@ Item {
   // showmethekey-cli says nothing until a key is pressed, so "Keys on" would
   // wait for one. Once the password is given pkexec becomes that program, so
   // look for it instead and say so as soon as it is there.
+  // A shell that restarts takes the keycaps down with it, and they need the
+  // password to come back, so that is said rather than left to be noticed:
+  // a mark is kept while they are on, and found by the shell that starts next.
+  readonly property string markCommand: "f=\"${XDG_RUNTIME_DIR:-/tmp}/keycaps.on\"; "
+
+  function run(script) {
+    Quickshell.execDetached(["sh", "-c", script])
+  }
+
+  Component.onCompleted: root.run(root.markCommand + "[ -e \"$f\" ] && rm -f \"$f\" && omarchy-notification-send '按鍵顯示關掉了' '桌面外殼重啟過。Super + Shift + K 再開一次。'")
+
   function turnedOn() {
     if (root.active || !reader.running) return
+    root.run(root.markCommand + ": > \"$f\"")
     root.active = true
     root.show(["Keys on"])
   }
@@ -135,8 +171,10 @@ Item {
 
   Process {
     id: readerProbe
-    command: ["pgrep", "-f", "-x", "(/usr/bin/)?showmethekey-cli"]
-    onExited: function(exitCode) { if (exitCode === 0) root.turnedOn() }
+    command: ["sh", "-c", "pgrep -f -x '(/usr/bin/)?showmethekey-cli' | wc -l"]
+    stdout: StdioCollector {
+      onStreamFinished: if (root.readerCount(text) > root.readersBefore) root.turnedOn()
+    }
   }
 
   Component.onDestruction: if (reader.running) reader.write("stop\n")
@@ -159,4 +197,5 @@ Item {
   }
 
   KeycapsWindow { service: root }
+  CapsBadge {}
 }
