@@ -2,9 +2,23 @@
   "schemaVersion": 1,
   "id": "jeffby8.window-titles",
   "name": "Window Titles",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "author": "jeffby8",
   "description": "A small label on the middle of the bottom edge of every window with its title",
-  "kinds": ["service"],
-  "entryPoints": { "service": "src/Main.qml" }
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "src/Main.qml",
+    "barWidget": "src/BarWidget.qml"
+  },
+  "keepLoaded": true,
+  "barWidget": {
+    "displayName": "Sessions",
+    "description": "How many Claude Code sessions have finished unread or are at work",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
 }

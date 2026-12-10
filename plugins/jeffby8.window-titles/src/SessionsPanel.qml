@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
@@ -379,6 +380,25 @@ PanelWindow {
   // Tab: back to the one come from, and again to return, to go between two.
   property string cameFrom: ""
 
+  // Ctrl + V with a picture on the clipboard: the picture is put in a file
+  // and the file's place goes in the line, for the session to look at.
+  // With anything else there it is pasted as it always was.
+  property string helper: ""
+  Process {
+    id: clip
+    command: [panel.helper, "clip"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var place = text.trim()
+        if (place === "") { field.paste(); return }
+        field.insert(field.cursorPosition, (field.cursorPosition > 0 && !/\s$/.test(field.text.slice(0, field.cursorPosition)) ? " " : "") + place + " ")
+        panel.typed()
+      }
+    }
+  }
+  // How far down the list the chosen row is: where the row marked goes.
+  property real markY: 0
+
   // What is at work is shown by a slow blink, in two steps and not a fade:
   // a fade has the whole panel drawn sixty times a second for as long as
   // anything is at work, which on a slow machine is felt in the typing.
@@ -590,17 +610,19 @@ PanelWindow {
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       model: panel.shown
-      currentIndex: panel.at
       // The row marked slides to the one gone to, a tray's name above it
       // left clear.
       highlightFollowsCurrentItem: false
-      onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-      onModelChanged: Qt.callLater(function() { list.positionViewAtIndex(list.currentIndex, ListView.Contain) })
+      // Where it is to be is told by the chosen row itself: the list's own
+      // idea of which row is current is lost each time the rows are remade.
+      property int at: panel.at
+      onAtChanged: positionViewAtIndex(at, ListView.Contain)
+      onModelChanged: Qt.callLater(function() { list.positionViewAtIndex(list.at, ListView.Contain) })
       highlight: Rectangle {
-        y: list.currentItem ? list.currentItem.y + list.currentItem.height - panel.rowHeight : 0
+        y: panel.markY
         width: list.width
         height: panel.rowHeight
-        visible: !!list.currentItem
+        visible: panel.at >= 0
         color: Util.alpha(panel.tint, 0.22)
         Behavior on y { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
         Behavior on color { ColorAnimation { duration: 110 } }
@@ -624,6 +646,7 @@ PanelWindow {
         width: list.width
         height: panel.rowHeight + (leads ? panel.trayHeight : 0)
         color: "transparent"
+        Binding { target: panel; property: "markY"; value: row.y + row.height - panel.rowHeight; when: row.here }
 
         Text {
           visible: row.leads
@@ -1078,6 +1101,8 @@ PanelWindow {
               view.toEnd()
             } else if (event.key === Qt.Key_Home && (control || field.text === "")) {
               view.contentY = 0
+            } else if (control && event.key === Qt.Key_V && panel.helper !== "") {
+              if (!clip.running) clip.running = true
             } else if (control && event.key === Qt.Key_N) {
               panel.draft()
             } else if (control && event.key === Qt.Key_W) {

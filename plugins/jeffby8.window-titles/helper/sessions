@@ -260,6 +260,19 @@ case "${1:-list}" in
     see_started "$kept"
     ;;
 
+  clip)
+    # A picture on the clipboard is put in a file and the file named: a line
+    # of text cannot take a picture, but a session can be told where one is.
+    # Nothing is printed when what is there is not a picture.
+    kind=$(wl-paste --list-types 2>/dev/null | grep -m 1 -E '^image/(png|jpeg|webp|gif)$' || true)
+    [[ -n $kind ]] || exit 0
+    pasted="$HOME/.cache/omarchy-setup/pasted"
+    mkdir -p "$pasted"
+    find "$pasted" -type f -mtime +7 -delete 2>/dev/null || true
+    name="$pasted/$(date +%Y%m%d-%H%M%S).${kind#image/}"
+    wl-paste --type "$kind" >"$name" 2>/dev/null && [[ -s $name ]] && printf '%s' "$name"
+    ;;
+
   forget)
     id=${2:-}
     [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1

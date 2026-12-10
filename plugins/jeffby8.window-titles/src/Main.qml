@@ -351,6 +351,17 @@ Item {
   // would have every row and the answer on show laid out again, every few
   // seconds, under whoever is typing.
   property string sessionsAsRead: ""
+  // For the bar: how many have finished and not been read, how many are at work.
+  readonly property var tally: {
+    var read = root.readSessions()
+    var finished = 0, working = 0
+    for (var i = 0; i < read.length; i++) {
+      if (read[i].closed) continue
+      if (read[i].busy) working++
+      else if (read[i].done) finished++
+    }
+    return { finished: finished, working: working }
+  }
   function takeSessions() {
     var read = root.readSessions()
     var asRead = JSON.stringify(read)
@@ -697,6 +708,7 @@ Item {
       service: root
       shownNow: root.sessionsShown
       sessions: root.sessionList
+      helper: root.helper
       yielding: root.yielding
       onPicked: function(session) { root.goToSession(session) }
       onRenamed: function(session, name) { root.rename(session, name) }
