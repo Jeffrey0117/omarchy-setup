@@ -580,22 +580,25 @@ PanelWindow {
           width: Math.min(view.width, panel.readingWidth)
           spacing: Style.space(16)
 
-          // What was asked.
+          // What was asked: to the right, as one's own side of a chat is, no
+          // wider than its words, so whose turn each piece is shows at a glance.
           Rectangle {
             visible: !!panel.session && !panel.session.closed && panel.askedText !== ""
-            width: parent.width
+            width: asked.width + Style.space(24)
+            x: parent.width - width
             height: asked.height + Style.space(18)
-            color: Util.alpha(Commons.Color.foreground, 0.07)
+            radius: Style.space(8)
+            color: Util.alpha(panel.tint, 0.18)
 
             Text {
               id: asked
               textFormat: Text.PlainText
               x: Style.space(12)
               y: Style.space(9)
-              width: parent.width - Style.space(24)
+              width: Math.min(implicitWidth, words.width * 0.82 - Style.space(24))
               wrapMode: Text.Wrap
-              text: panel.askedText !== "" ? "› " + panel.askedText : ""
-              color: Util.alpha(Commons.Color.foreground, 0.85)
+              text: panel.askedText
+              color: Util.alpha(Commons.Color.foreground, 0.9)
               font.family: panel.readingFamily
               font.pixelSize: panel.readingSize - 1
               lineHeight: 1.35
@@ -655,20 +658,22 @@ PanelWindow {
           Rectangle {
             id: saidCard
             visible: panel.waiting !== ""
-            width: parent.width
+            width: saidText.width + Style.space(24)
+            x: parent.width - width
             height: saidText.height + Style.space(14)
-            color: Util.alpha(panel.tint, 0.16)
+            radius: Style.space(8)
+            color: Util.alpha(panel.tint, 0.18)
             // It comes up from the line it was typed in, as it is sent.
             transform: Translate { id: saidRise }
 
             Text {
               id: saidText
               textFormat: Text.PlainText
-              x: Style.space(10)
+              x: Style.space(12)
               y: Style.space(7)
-              width: parent.width - Style.space(20)
+              width: Math.min(implicitWidth, words.width * 0.82 - Style.space(24))
               wrapMode: Text.Wrap
-              text: "› " + panel.waiting
+              text: panel.waiting
               color: Commons.Color.foreground
               font.family: panel.readingFamily
               font.pixelSize: panel.readingSize - 1
