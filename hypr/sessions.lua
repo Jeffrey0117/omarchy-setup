@@ -2,3 +2,21 @@
 -- window's colour, to pick one and go to it. The list is the window-titles
 -- plugin's.
 o.bind("SUPER + U", "Claude 對話清單", "omarchy-shell window-titles sessions")
+
+-- Super + W closes a window, as ever. On a window holding a Claude Code
+-- session kept in tmux, closing only the window would leave the session
+-- running unseen, so the plugin asks first: Enter ends the session, B closes
+-- only the window. Should the helper be missing, the window is closed.
+o.rebind("SUPER + W", "Close window", function()
+  local window = hl.get_active_window()
+  if not window then
+    return
+  end
+  local address = tostring(window.address)
+  if not address:match("^0x") then
+    address = "0x" .. address
+  end
+  hl.exec_cmd(string.format(
+    [[sh -c '"$HOME/.config/omarchy/plugins/jeffby8.window-titles/helper/sessions" close %s || hyprctl dispatch "hl.dsp.window.close({ window = \"address:%s\" })"']],
+    address, address))
+end)

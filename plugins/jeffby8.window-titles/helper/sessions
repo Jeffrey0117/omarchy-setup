@@ -10,6 +10,8 @@
 #   sessions resume <id> <cwd>  Open a terminal there with the session resumed
 #   sessions send <address> <text> [tmux]  Say something to the session in a window
 #   sessions end <tmux>         End a session kept in tmux that has no window
+#   sessions close <address>    Close a window: at once, unless it holds a session kept in tmux,
+#                               when the plugin asks first whether the session is to end
 #
 # A session started with `ct` runs in tmux, on a server of its own: closing
 # its window leaves it running (it is listed among the closed ones, marked
@@ -147,6 +149,32 @@ case "${1:-list}" in
     kept=${2:-}
     [[ $kept =~ $SAFE ]] || exit 1
     tm kill-session -t "=$kept"
+    ;;
+
+  close)
+    # Super + W. A window on a session kept in tmux would leave it running
+    # unseen: that one is asked about. Found through the tmux client under
+    # the window, so nothing waits on the list being read. Whatever goes
+    # wrong on the way, the window is closed as it always was.
+    address=${2:-}
+    [[ $address =~ ^0x[0-9a-f]+$ ]] || exit 1
+    shut() { hyprctl dispatch "hl.dsp.window.close({ window = 'address:$address' })" >/dev/null; }
+    owner=$(hyprctl clients -j | jq -r --arg address "$address" 'first(.[] | select(.address == $address) | .pid) // empty')
+    kept=""
+    if [[ $owner =~ ^[0-9]+$ ]]; then
+      while read -r pid name; do
+        parent=$pid
+        for _ in 1 2 3 4 5 6 7 8; do
+          parent=$(up "$parent")
+          [[ -n $parent && $parent -gt 1 ]] || break
+          if [[ $parent == "$owner" ]]; then kept=$name; break 2; fi
+        done
+      done < <(tm list-clients -F '#{client_pid} #{session_name}' || true)
+    fi
+    if [[ $kept =~ $SAFE ]] && [[ $(omarchy-shell window-titles confirmClose "$address" "$kept" 2>/dev/null) == asked ]]; then
+      exit 0
+    fi
+    shut
     ;;
 
   list)

@@ -565,6 +565,28 @@ Item {
       } catch (error) {}
     }
   }
+  // The window Super + W was pressed on, while it is asked whether its
+  // session is to end: { address, tmux, title, busy }.
+  property var closing: null
+  LazyLoader {
+    active: !!root.closing
+
+    ConfirmClose {
+      asked: root.closing
+      onEnded: function(asked) {
+        root.closing = null
+        Quickshell.execDetached([root.helper, "end", asked.tmux])
+        afterClose.restart()
+      }
+      onHidden: function(asked) {
+        root.closing = null
+        Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.window.close({ window = 'address:" + asked.address + "' })"])
+        afterClose.restart()
+      }
+      onDismissed: root.closing = null
+    }
+  }
+
   Timer { interval: 4000; running: true; onTriggered: root.sessionsMade = true }
   onSessionsShownChanged: if (sessionsShown) sessionsMade = true
 
@@ -656,6 +678,21 @@ Item {
     function rename(address: string, name: string): string { root.rename({ address: address, id: root.sessionOf(address) }, name); return "ok" }
     // For trying it without the keyboard: a window's address, then the text.
     function say(address: string, text: string): string { root.say({ closed: false, address: address, tmux: root.tmuxOf(address) }, text); return "ok" }
+    // Super + W on a window holding a session kept in tmux (helper/sessions
+    // close): asks whether the session is to end.
+    function confirmClose(address: string, tmux: string): string {
+      var title = ""
+      var toplevels = Hyprland.toplevels.values
+      for (var i = 0; i < toplevels.length; i++) {
+        var at = String(toplevels[i].address || "")
+        if (at === address || "0x" + at === address) { title = String(toplevels[i].title || ""); break }
+      }
+      root.closing = { address: address, tmux: tmux, title: root.names[address.replace(/^0x/, "")] || root.names[address] || TitlesModel.clean(title), busy: root.busyAt(address.replace(/^0x/, ""), title) || root.busyAt(address, title) }
+      return "asked"
+    }
+    // For trying it without the keyboard: what is being asked, and backing out.
+    function closingState(): string { return JSON.stringify(root.closing) }
+    function closingCancel(): string { root.closing = null; return "ok" }
     // Whether the list is on show: its window is always up, so nothing else tells.
     function sessionsShown(): string { return root.sessionsShown ? "true" : "false" }
     function known(): string { return JSON.stringify(root.known) }
