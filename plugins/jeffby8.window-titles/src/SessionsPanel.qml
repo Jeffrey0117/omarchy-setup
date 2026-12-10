@@ -340,7 +340,25 @@ PanelWindow {
   // from; at no other time.
   readonly property string showing: chosenKey + "\n" + stale + "\n" + (session ? String(session.reply || "") : "")
   property bool unsettled: false
-  onShowingChanged: { unsettled = true; Qt.callLater(view.settle); settled.restart() }
+  onShowingChanged: {
+    // The same session with another answer, and nothing waiting under it:
+    // its answer has just come in, which is to be seen by one looking on.
+    var reply = session ? String(session.reply || "") : ""
+    if (shownNow && chosenKey !== "" && chosenKey === shownKey && reply !== shownReply && reply !== "" && !stale) {
+      justIn = true
+      cameIn.restart()
+      arrived.restart()
+    }
+    shownKey = chosenKey
+    shownReply = reply
+    unsettled = true
+    Qt.callLater(view.settle)
+    settled.restart()
+  }
+  property string shownKey: ""
+  property string shownReply: ""
+  property bool justIn: false
+  Timer { id: cameIn; interval: 2500; onTriggered: panel.justIn = false }
   Timer { id: settled; interval: 400; onTriggered: panel.unsettled = false }
 
   property string readingFamily: "Noto Sans CJK TC"
@@ -759,8 +777,9 @@ PanelWindow {
         anchors.right: talkClose.visible ? talkClose.left : parent.right
         anchors.rightMargin: talkClose.visible ? Style.space(10) : 0
         anchors.baseline: talkTitle.baseline
-        text: panel.copied ? "已複製" : panel.session ? panel.session.where : ""
-        color: panel.copied ? panel.tint : Util.alpha(Commons.Color.foreground, 0.5)
+        text: panel.copied ? "已複製" : panel.justIn ? "✓ 回覆來了" : panel.session ? panel.session.where : ""
+        color: panel.copied ? panel.tint : panel.justIn ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.5)
+        font.bold: panel.justIn
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
       }
@@ -809,7 +828,7 @@ PanelWindow {
         // short light running along it while on its way, the whole line
         // breathing once the session is at work, and still and in the
         // warning colour if it seems never to have arrived.
-        color: panel.lost ? Commons.Color.urgent : panel.atWork ? panel.tint : Util.alpha(panel.tint, 0.5)
+        color: panel.justIn ? panel.lampDone : panel.lost ? Commons.Color.urgent : panel.atWork ? panel.tint : Util.alpha(panel.tint, 0.5)
 
         opacity: panel.atWork && !panel.beat ? 0.4 : 1
 
@@ -840,7 +859,10 @@ PanelWindow {
         function toEnd() { contentY = Math.max(0, contentHeight - height) }
         // An answer is read from its start, where its conclusion is; with
         // something just said from here on its way, the end is in view.
-        function settle() { if (panel.stale) toEnd(); else contentY = 0 }
+        // With something said and not yet answered, that is at the top,
+        // as the newest turn of a chat is, and under it that it is at work;
+        // the answer before it is a scroll up.
+        function settle() { if (panel.stale && saidCard.visible) contentY = Math.max(0, Math.min(saidCard.y, contentHeight - height)); else if (panel.stale) toEnd(); else contentY = 0 }
         function page(direction) {
           contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), contentY + direction * height * 0.8))
         }
@@ -977,6 +999,7 @@ PanelWindow {
           }
 
           Text {
+            id: atWorkNote
             visible: text !== ""
             textFormat: Text.PlainText
             text: !panel.session || panel.session.closed ? "" : panel.lost ? "好像沒送到，再送一次看看" : panel.waiting !== "" && !panel.pending.ran ? "送出中…" : panel.session.busy || panel.waiting !== "" ? "● 在跑…" : ""
@@ -984,6 +1007,11 @@ PanelWindow {
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
             font.bold: true
+          }
+          // Room under what was said, for it to stand at the top.
+          Item {
+            width: 1
+            height: panel.stale && saidCard.visible ? Math.max(0, view.height - saidCard.height - atWorkNote.height - words.spacing * 3) : 0
           }
         }
       }

@@ -178,7 +178,9 @@ Item {
   // record Claude Code keeps of it instead.
   property var recordStates: ({})
   // The list, while it is up, follows a session starting or finishing at once.
-  onRecordStatesChanged: if (root.sessionsShown) root.takeSessions()
+  // A session starting or stopping work: what it said is read at once, not
+  // at the next round, for whoever is looking on.
+  onRecordStatesChanged: if (root.sessionsShown) { root.takeSessions(); readSoon.restart() }
   function stateOf(address) {
     var entry = root.entryOf(address)
     return entry && entry.record ? (root.recordStates[entry.record] || "") : ""
