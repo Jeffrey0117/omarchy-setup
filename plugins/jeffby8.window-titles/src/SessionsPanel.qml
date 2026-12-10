@@ -3,26 +3,28 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
+import "Markdown.js" as Markdown
 
-// Every Claude Code session, as a place to talk to them from. On the left the
-// sessions open on any workspace, each in the colour its window's label has,
-// then the ones closed lately. On the right the chosen one: what was last
+// Every Claude Code session, as an inbox. On the left the sessions, each in
+// the colour its window's label has, set out as mail is: the answers not yet
+// read on top, then the ones read and waiting to be answered, then the ones
+// sent off and at work, then the ones closed lately. Opening it is reading
+// what has come in, top to bottom. On the right the chosen one: what was last
 // asked of it and what it answered, and under that a line to type the next
 // thing to say, as in the session itself.
 //
 // The keyboard stays in that line. Up and Down choose a session. Enter sends
 // what is typed, or with nothing typed goes to the session. Ctrl + K brings
-// up the rest: naming the session, closing its window, and showing the
-// sessions closed lately, which Enter opens again. Escape leaves.
+// up the rest: naming the session, closing its window, turning the order
+// over, and showing the sessions closed lately, which Enter opens again.
+// Escape leaves.
 PanelWindow {
   id: panel
 
   property var service: null
-  // { closed, address, id, title, named, where, last, reply, busy, done, hue }
+  // { closed, address, id, title, named, where, last, reply, busy, done, doneAt, hue, focused }
   property var sessions: []
   property int chosen: 0
-  // The session to start on, each time the list is brought up.
-  property int start: 0
   // The list is made once and its window stays up from then on, seen through
   // and taking neither clicks nor keys while not on show: putting a window
   // up took near half a second on every opening. Each showing starts afresh.
@@ -32,14 +34,14 @@ PanelWindow {
   onShownNowChanged: {
     Qt.callLater(place)
     if (!shownNow) return
-    chosen = start
     naming = false
     more = false
     sure = ""
     withClosed = false
+    arrange()
     field.text = ""
     field.forceActiveFocus()
-    view.toEnd()
+    view.settle()
   }
   // The keyboard is let go for a moment while something said is put into a
   // session's window, which has to hold it to take the paste.
@@ -66,10 +68,75 @@ PanelWindow {
 
   // The closed ones are left out until asked for, unless nothing is open.
   property bool withClosed: false
-  readonly property var shown: {
+  readonly property var listed: {
     var open = sessions.filter(function(one) { return !one.closed })
     return withClosed || open.length === 0 ? sessions : open
   }
+
+  // The inbox's order. Each session falls in one of four trays, and the
+  // trays are set answers first, or turned over to put the ones at work
+  // first (Ctrl + K, S).
+  property bool answersFirst: true
+  readonly property var trays: answersFirst ? ["new", "read", "working", "closed"] : ["working", "read", "new", "closed"]
+  function keyOf(one) { return one.address || one.id }
+  function trayOf(one) {
+    return one.closed ? "closed" : one.busy ? "working" : one.done ? "new" : "read"
+  }
+
+  // The order is settled when the list is brought up and held while it is
+  // up: a session finishing, or an answer being read, changes its lamp but
+  // not its place, so nothing moves from under the row being looked at.
+  // Session key to its place, and to the tray it was in then.
+  property var order: []
+  property var settledTray: ({})
+  function arrange() {
+    var rows = listed.map(function(one, index) { return { one: one, index: index, tray: trayOf(one) } })
+    var trayOrder = trays
+    rows.sort(function(a, b) {
+      var byTray = trayOrder.indexOf(a.tray) - trayOrder.indexOf(b.tray)
+      if (byTray) return byTray
+      // Answers in the order they came, the longest waiting first.
+      if (a.tray === "new" && a.one.doneAt !== b.one.doneAt) return (a.one.doneAt || 0) - (b.one.doneAt || 0)
+      // The session come from is known already: last in its tray.
+      if (!!a.one.focused !== !!b.one.focused) return a.one.focused ? 1 : -1
+      return a.index - b.index
+    })
+    var tray = {}
+    for (var i = 0; i < rows.length; i++) tray[keyOf(rows[i].one)] = rows[i].tray
+    settledTray = tray
+    order = rows.map(function(row) { return keyOf(row.one) })
+    chosen = 0
+  }
+  // A session come since goes to the foot, in the tray it is in now.
+  readonly property var shown: {
+    var byKey = {}
+    for (var i = 0; i < listed.length; i++) byKey[keyOf(listed[i])] = listed[i]
+    var out = []
+    var placed = {}
+    for (var k = 0; k < order.length; k++) {
+      if (byKey[order[k]] && !placed[order[k]]) { out.push(byKey[order[k]]); placed[order[k]] = true }
+    }
+    for (var j = 0; j < listed.length; j++) {
+      if (!placed[keyOf(listed[j])]) out.push(listed[j])
+    }
+    return out
+  }
+  function trayAt(index) {
+    var one = shown[index]
+    return one ? (settledTray[keyOf(one)] || trayOf(one)) : ""
+  }
+  function trayName(tray) {
+    return tray === "new" ? "新回覆" : tray === "read" ? "已讀・等你回" : tray === "working" ? "已送出・在跑" : "已關閉"
+  }
+  readonly property int newCount: sessions.filter(function(one) { return trayOf(one) === "new" }).length
+  readonly property int workingCount: sessions.filter(function(one) { return trayOf(one) === "working" }).length
+
+  // Nerd Font glyphs: inbox, unread and read mail, a paper plane, an archive.
+  readonly property string glyphInbox: "\u{F0687}"
+  readonly property string glyphNew: "\u{F01EE}"
+  readonly property string glyphRead: "\u{F05EF}"
+  readonly property string glyphSent: "\u{F048A}"
+  readonly property string glyphClosed: "\u{F120E}"
   readonly property int closedCount: sessions.length - sessions.filter(function(one) { return !one.closed }).length
   readonly property int at: shown.length ? Math.min(Math.max(chosen, 0), shown.length - 1) : -1
   readonly property var session: at >= 0 ? shown[at] : null
@@ -87,6 +154,8 @@ PanelWindow {
   // A session seen at work after something was said to it has taken it: its
   // record of what it was last asked is only written later.
   onSessionsChanged: {
+    // Brought up before the sessions were read: settle the order now.
+    if (shownNow && order.length === 0 && sessions.length) arrange()
     var next = {}
     var changed = false
     for (var key in sent) next[key] = sent[key]
@@ -113,14 +182,57 @@ PanelWindow {
   // comfortable to follow back to the start of the next. Code keeps its
   // fixed-width face, so it lines up.
   // Both are chosen in the font panel (Super + Y).
+  // The chosen session's answer in three: its opening paragraph, a question
+  // it ends on, and what lies between. Only plain paragraphs are taken off
+  // the ends: a heading, a list, a table or code stays where it is.
+  readonly property var pieces: {
+    var reply = session && !session.closed && session.reply ? String(session.reply) : ""
+    var found = { lead: "", body: reply, asks: "" }
+    if (reply === "") return found
+    var paragraphs = reply.trim().split(/\n[ \t]*\n/)
+    var plain = function(text) { return !/^\s*(#|[-*+] |\d+[.)] |\||```|~~~|>|    )/.test(text) && text.indexOf("\n|") < 0 }
+    if (paragraphs.length > 1) {
+      var last = paragraphs[paragraphs.length - 1]
+      var before = paragraphs.slice(0, -1).join("\n\n")
+      var fences = (before.match(/^\s*(```|~~~)/gm) || []).length
+      if (plain(last) && last.length <= 240 && /[？?]\s*$/.test(last) && fences % 2 === 0) {
+        found.asks = last
+        paragraphs.pop()
+      }
+    }
+    if (plain(paragraphs[0]) && paragraphs[0].length <= 240) found.lead = paragraphs.shift()
+    found.body = paragraphs.join("\n\n")
+    return found
+  }
+
   property string readingFamily: "Noto Sans CJK TC"
-  property int readingSize: 16
-  readonly property int readingWidth: readingSize * 46
+  property int readingSize: 14
+
+  // An answer is coloured as the terminal colours it: the words a little
+  // back, so that what is bold stands out; code in the theme's accent;
+  // headings in the session's own colour.
+  function blend(from, to, share) {
+    return String(Qt.rgba(from.r + (to.r - from.r) * share, from.g + (to.g - from.g) * share, from.b + (to.b - from.b) * share, 1))
+  }
+  function rich(text, wordsColor) {
+    if (!text) return ""
+    return Markdown.toHtml(text, {
+      text: String(wordsColor),
+      strong: blend(Commons.Color.foreground, Qt.rgba(1, 1, 1, 1), 0.5),
+      code: blend(Commons.Color.accent, Commons.Color.foreground, 0),
+      heading: blend(tint, tint, 0),
+      faint: blend(Commons.Color.background, Commons.Color.foreground, 0.14),
+      mono: Style.font.family
+    })
+  }
+  readonly property string wordsColor: blend(Commons.Color.foreground, Commons.Color.background, 0.22)
+  readonly property int readingWidth: readingSize * 30
 
   // The lamps: at work, and answered.
   readonly property color lampWorking: "#f0c64a"
   readonly property color lampDone: "#5fd17a"
   readonly property int rowHeight: Style.font.body + Style.space(22)
+  readonly property int trayHeight: Style.font.caption + Style.space(16)
   readonly property int listWidth: Style.space(300)
 
   function choose(step) {
@@ -175,7 +287,9 @@ PanelWindow {
     id: card
     visible: panel.shownNow
     anchors.centerIn: parent
-    width: Math.min(parent.width - Style.space(40), Style.space(1220))
+    // No wider than the list and a column that reads well: a line as long
+    // as a phone's, not the screen's.
+    width: Math.min(parent.width - Style.space(40), panel.listWidth + panel.readingWidth + Style.space(64))
     height: Math.min(parent.height - Style.space(56), Style.space(700))
     color: Commons.Color.background
     border.width: Math.max(1, Style.space(2))
@@ -188,10 +302,25 @@ PanelWindow {
       textFormat: Text.PlainText
       x: Style.space(20)
       y: Style.space(14)
-      text: panel.sessions.length ? "對話" : "沒有開著的 Claude 對話"
-      color: Util.alpha(Commons.Color.foreground, 0.7)
+      text: panel.glyphInbox + "  收件匣"
+      color: Commons.Color.foreground
       font.family: Style.font.family
-      font.pixelSize: Style.font.bodySmall
+      font.pixelSize: Style.font.body
+      font.bold: true
+    }
+
+    // What is in it, as a mail client counts unread.
+    Text {
+      textFormat: Text.PlainText
+      anchors.left: heading.right
+      anchors.leftMargin: Style.space(14)
+      anchors.baseline: heading.baseline
+      text: !panel.sessions.length ? "空的，沒有開著的 Claude 對話"
+        : (panel.newCount ? panel.newCount + " 封新回覆" : "沒有新回覆") + (panel.workingCount ? "　·　" + panel.workingCount + " 個在跑" : "")
+      color: panel.newCount ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.55)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+      font.bold: panel.newCount > 0
     }
 
     ListView {
@@ -217,86 +346,102 @@ PanelWindow {
         // A closed session has no window, and so no colour.
         readonly property color tint: modelData.closed || modelData.kept ? Util.alpha(Commons.Color.foreground, 0.62) : Qt.hsla(modelData.hue, 0.7, 0.66, 1)
         readonly property bool here: index === panel.at
+        // The first of its tray carries the tray's name above it.
+        readonly property string tray: panel.trayAt(index)
+        readonly property bool leads: index === 0 || panel.trayAt(index - 1) !== tray
+        readonly property bool working: !modelData.closed && !!modelData.busy
+        readonly property bool answered: !modelData.closed && !modelData.busy && !!modelData.done
 
         width: list.width
-        height: panel.rowHeight
-        color: here ? Util.alpha(row.tint, 0.22) : "transparent"
-
-        MouseArea {
-          anchors.fill: parent
-          onClicked: { panel.chosen = row.index; panel.sure = ""; field.forceActiveFocus() }
-          onDoubleClicked: panel.picked(row.modelData)
-        }
-
-        // The window's colour down the row's left edge.
-        Rectangle {
-          width: Style.space(5)
-          height: parent.height - Style.space(12)
-          radius: width / 2
-          x: Style.space(6)
-          anchors.verticalCenter: parent.verticalCenter
-          color: row.tint
-        }
+        height: panel.rowHeight + (leads ? panel.trayHeight : 0)
+        color: "transparent"
 
         Text {
-          id: name
+          visible: row.leads
           textFormat: Text.PlainText
-          x: Style.space(22)
-          anchors.verticalCenter: parent.verticalCenter
-          width: parent.width - x - state.width - Style.space(22)
-          text: row.modelData.title
-          elide: Text.ElideRight
-          maximumLineCount: 1
-          color: row.tint
+          x: Style.space(8)
+          y: Style.space(8)
+          text: panel.trayName(row.tray)
+          color: row.tray === "new" ? panel.lampDone : row.tray === "working" ? panel.lampWorking : Util.alpha(Commons.Color.foreground, 0.5)
           font.family: Style.font.family
-          font.pixelSize: Style.font.body
-          font.bold: row.here
+          font.pixelSize: Style.font.caption
+          font.bold: true
         }
 
-        // A lamp, the same for every session whatever its own colour: yellow
-        // and breathing while at work, green and steady once it has answered
-        // and not been looked at, unlit with nothing going on.
-        Item {
-          id: state
-          readonly property bool working: !row.modelData.closed && !!row.modelData.busy
-          readonly property bool answered: !row.modelData.closed && !row.modelData.busy && !!row.modelData.done
-          anchors.right: parent.right
-          anchors.rightMargin: Style.space(12)
-          anchors.verticalCenter: parent.verticalCenter
-          width: stateText.width + lamp.width + Style.space(7)
-          height: stateText.height
+        Rectangle {
+          id: line
+          y: row.leads ? panel.trayHeight : 0
+          width: parent.width
+          height: panel.rowHeight
+          color: row.here ? Util.alpha(row.tint, 0.22) : "transparent"
 
-          Text {
-            id: stateText
-            textFormat: Text.PlainText
-            anchors.verticalCenter: parent.verticalCenter
-            text: row.modelData.closed ? "已關閉" : state.working ? "在跑" : state.answered ? "完成" : row.modelData.kept ? "背景" : ""
-            color: state.working ? panel.lampWorking : state.answered ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.4)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            font.bold: state.answered
+          MouseArea {
+            anchors.fill: parent
+            onClicked: { panel.chosen = row.index; panel.sure = ""; field.forceActiveFocus() }
+            onDoubleClicked: panel.picked(row.modelData)
           }
 
+          // The window's colour down the row's left edge.
           Rectangle {
-            id: lamp
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            width: Style.space(11)
-            height: width
+            width: Style.space(5)
+            height: parent.height - Style.space(12)
             radius: width / 2
-            color: state.working ? panel.lampWorking : state.answered ? panel.lampDone : "transparent"
-            border.width: state.working || state.answered ? 0 : 1
-            border.color: Util.alpha(Commons.Color.foreground, 0.3)
+            x: Style.space(6)
+            anchors.verticalCenter: parent.verticalCenter
+            color: row.tint
+          }
+
+          // As mail shows it: a sealed letter for an answer not yet read, an
+          // opened one once read, a paper plane for one sent off and at work.
+          Text {
+            id: mark
+            textFormat: Text.PlainText
+            x: Style.space(18)
+            anchors.verticalCenter: parent.verticalCenter
+            text: row.modelData.closed ? panel.glyphClosed : row.working ? panel.glyphSent : row.answered ? panel.glyphNew : panel.glyphRead
+            color: row.working ? panel.lampWorking : row.answered ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.4)
+            font.family: Style.font.family
+            font.pixelSize: Math.round(Style.font.body * 1.15)
 
             SequentialAnimation on opacity {
-              running: state.working
+              running: row.working
               loops: Animation.Infinite
               alwaysRunToEnd: true
-              NumberAnimation { to: 0.3; duration: 700 }
-              NumberAnimation { to: 1; duration: 700 }
+              NumberAnimation { to: 0.35; duration: Style.duration(700) }
+              NumberAnimation { to: 1; duration: Style.duration(700) }
             }
           }
+
+          Text {
+            id: name
+            textFormat: Text.PlainText
+            x: mark.x + mark.width + Style.space(10)
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - x - state.width - Style.space(20)
+            text: row.modelData.title
+            elide: Text.ElideRight
+            maximumLineCount: 1
+            color: row.tint
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+            // Unread is bold, as in any inbox.
+            font.bold: row.answered || row.here
+          }
+
+          Text {
+            id: state
+            textFormat: Text.PlainText
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(12)
+            anchors.verticalCenter: parent.verticalCenter
+            text: row.modelData.closed ? "" : row.working ? "在跑" : row.answered ? "新" : row.modelData.kept ? "背景" : ""
+            color: row.working ? panel.lampWorking : row.answered ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.4)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            font.bold: row.answered
+          }
         }
+
       }
     }
 
@@ -351,10 +496,13 @@ PanelWindow {
         boundsBehavior: Flickable.StopAtBounds
 
         function toEnd() { contentY = Math.max(0, contentHeight - height) }
+        // An answer is read from its start, where its conclusion is; with
+        // something just said from here on its way, the end is in view.
+        function settle() { if (panel.waiting !== "") toEnd(); else contentY = 0 }
         function page(direction) {
           contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), contentY + direction * height * 0.8))
         }
-        onContentHeightChanged: toEnd()
+        onContentHeightChanged: settle()
 
         Column {
           id: words
@@ -383,21 +531,53 @@ PanelWindow {
             }
           }
 
-          // What it answered, set out as written: headings, lists, tables.
+          // Its opening paragraph, larger, as an article's lead is: read that
+          // and the rest is known to be worth reading or not.
           Text {
+            visible: text !== ""
             width: parent.width
             wrapMode: Text.Wrap
-            textFormat: panel.session && !panel.session.closed && panel.session.reply ? Text.MarkdownText : Text.PlainText
+            textFormat: Text.RichText
+            text: panel.rich(panel.pieces.lead, panel.blend(Commons.Color.foreground, Commons.Color.foreground, 0))
+            color: Commons.Color.foreground
+            linkColor: panel.tint
+            font.family: panel.readingFamily
+            font.pixelSize: Math.round(panel.readingSize * 1.25)
+            lineHeight: 1.45
+          }
+
+          // What it answered, set out as written: headings, lists, tables.
+          Text {
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: panel.session && !panel.session.closed && panel.session.reply ? Text.RichText : Text.PlainText
             text: !panel.session ? ""
               : panel.session.closed ? "這個對話已經關閉。按 Enter 把它接回來。"
-              : panel.session.reply ? panel.session.reply
+              : panel.session.reply ? panel.rich(panel.pieces.body, panel.wordsColor)
               : "還沒有回覆可以顯示。"
             color: panel.session && !panel.session.closed && panel.session.reply ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.5)
             linkColor: panel.tint
             font.family: panel.readingFamily
             font.pixelSize: panel.readingSize
             lineHeight: 1.5
-            onTextChanged: view.toEnd()
+            onTextChanged: view.settle()
+          }
+
+          // A question it ends on is waiting for an answer: in the session's
+          // colour, the one thing here that is.
+          Text {
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.RichText
+            text: panel.rich(panel.pieces.asks, panel.blend(panel.tint, panel.tint, 0))
+            color: panel.tint
+            linkColor: panel.tint
+            font.family: panel.readingFamily
+            font.pixelSize: panel.readingSize
+            font.bold: true
+            lineHeight: 1.5
           }
 
           // What was just said from here, on its way.
@@ -448,7 +628,7 @@ PanelWindow {
           textFormat: Text.PlainText
           x: Style.space(12)
           anchors.verticalCenter: parent.verticalCenter
-          text: panel.naming ? "改名" : "›"
+          text: panel.naming ? "改名" : panel.glyphSent
           color: panel.naming ? Util.alpha(Commons.Color.foreground, 0.7) : panel.tint
           font.family: Style.font.family
           font.pixelSize: Style.font.body
@@ -504,6 +684,10 @@ PanelWindow {
                 }
               } else if (event.key === Qt.Key_H) {
                 panel.withClosed = !panel.withClosed
+                panel.arrange()
+              } else if (event.key === Qt.Key_S) {
+                panel.answersFirst = !panel.answersFirst
+                panel.arrange()
               }
             } else if (event.key === Qt.Key_Escape) {
               if (panel.naming) { panel.naming = false; field.text = "" }
@@ -536,8 +720,8 @@ PanelWindow {
       x: Style.space(20)
       y: parent.height - height - Style.space(12)
       text: panel.more
-        ? "R 改名　　X 關掉這個視窗　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　其他鍵返回"
-        : "↑↓ 選　　Enter 送出，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
+        ? "R 改名　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　其他鍵返回"
+        : "↑↓ 看下一封　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
       color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption

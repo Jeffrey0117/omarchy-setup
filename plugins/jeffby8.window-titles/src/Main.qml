@@ -164,6 +164,8 @@ Item {
   // a notification says which, and takes you there when acted on, and its
   // label carries a tick until the window is next focused. Watched on every
   // workspace, by the mark the session puts in its window's title.
+  // Address to when it finished, so the list can set the answers waiting in
+  // the order they came.
   property var finished: ({})
   // Address to when the session there was first seen at work.
   property var working: ({})
@@ -246,11 +248,11 @@ Item {
       }
       var since = root.working[address]
       if (since && root.idleAt(address, title) && !focused && now - since >= root.worthTelling) {
-        nextFinished[address] = true
+        nextFinished[address] = now
         changed = true
         root.tell(address, root.names[address] || TitlesModel.clean(title), toplevel.workspace ? toplevel.workspace.id : 0)
       } else if (root.finished[address] && !focused) {
-        nextFinished[address] = true
+        nextFinished[address] = root.finished[address]
       } else if (root.finished[address]) {
         changed = true
       }
@@ -382,7 +384,7 @@ Item {
   }
 
   // The sessions open, by workspace, then the ones closed lately, newest
-  // first.
+  // first. The list sets them in its own order, as an inbox does.
   function readSessions() {
     var toplevels = Hyprland.toplevels.values
     var found = []
@@ -410,6 +412,7 @@ Item {
         workspace: workspace,
         busy: busy,
         done: !!root.finished[address],
+        doneAt: Number(root.finished[address]) || 0,
         hue: root.hueOf(root.slots[address]),
         focused: !!toplevel.activated
       })
@@ -550,7 +553,7 @@ Item {
 
   // The reading font, as the font panel (Super + Y) keeps it.
   property string readingFamily: "Noto Sans CJK TC"
-  property int readingSize: 16
+  property int readingSize: 14
   FileView {
     id: readingFont
     path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy-setup/reading-font.json"
@@ -598,14 +601,6 @@ Item {
       shownNow: root.sessionsShown
       sessions: root.sessionList
       yielding: root.yielding
-      // Starts on the session after the one in use: Enter alone goes on to
-      // the next.
-      start: {
-        for (var i = 0; i < root.sessionList.length; i++) {
-          if (root.sessionList[i].focused) return (i + 1) % root.sessionList.length
-        }
-        return 0
-      }
       onPicked: function(session) { root.goToSession(session) }
       onRenamed: function(session, name) { root.rename(session, name) }
       onCloseAsked: function(session) { root.closeSession(session) }
