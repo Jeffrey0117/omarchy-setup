@@ -109,6 +109,32 @@ PanelWindow {
     order = rows.map(function(row) { return keyOf(row.one) })
     chosen = 0
   }
+  // The one thing that moves a row while the list is up: a session starting
+  // or finishing its work, since a heading that says "at work" over one that
+  // has finished is simply wrong. Only those rows change tray; the rest keep
+  // theirs and their order, and the row chosen stays the one chosen.
+  function resettle() {
+    if (!order.length) return
+    var moved = false
+    var tray = {}
+    for (var i = 0; i < shown.length; i++) {
+      var one = shown[i]
+      var key = keyOf(one)
+      var was = settledTray[key] || trayOf(one)
+      var is = one.closed ? was : (was === "working") !== !!one.busy ? trayOf(one) : was
+      if (is !== was) moved = true
+      tray[key] = is
+    }
+    if (!moved) return
+    var held = session ? keyOf(session) : ""
+    var trayOrder = trays
+    var rows = shown.map(function(one, index) { return { key: keyOf(one), index: index, tray: tray[keyOf(one)] } })
+    rows.sort(function(a, b) { return trayOrder.indexOf(a.tray) - trayOrder.indexOf(b.tray) || a.index - b.index })
+    settledTray = tray
+    order = rows.map(function(row) { return row.key })
+    for (var k = 0; k < order.length; k++) if (order[k] === held) { chosen = k; break }
+  }
+
   // A session come since goes to the foot, in the tray it is in now.
   readonly property var shown: {
     var byKey = {}
@@ -159,6 +185,7 @@ PanelWindow {
   onSessionsChanged: {
     // Brought up before the sessions were read: settle the order now.
     if (shownNow && order.length === 0 && sessions.length) arrange()
+    else if (shownNow) resettle()
     var next = {}
     var changed = false
     for (var key in sent) next[key] = sent[key]
@@ -765,6 +792,12 @@ PanelWindow {
               view.page(-1)
             } else if (event.key === Qt.Key_PageDown) {
               view.page(1)
+            } else if (event.key === Qt.Key_End && (control || field.text === "")) {
+              // With nothing typed, Home and End are the answer's; with
+              // something typed they are the line's, and Ctrl takes them back.
+              view.toEnd()
+            } else if (event.key === Qt.Key_Home && (control || field.text === "")) {
+              view.contentY = 0
             } else if (control && event.key === Qt.Key_K) {
               panel.more = true
             } else {
@@ -783,7 +816,7 @@ PanelWindow {
       y: parent.height - height - Style.space(12)
       text: panel.more
         ? "R 改名　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　其他鍵返回"
-        : "↑↓ 看下一封　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
+        : "↑↓ 看下一封　　Home End 頭尾　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
       color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
