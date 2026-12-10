@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "jeffby8.window-titles",
   "name": "Window Titles",
-  "version": "1.18.0",
+  "version": "1.18.2",
   "author": "jeffby8",
   "description": "A small label on the middle of the bottom edge of every window with its title",
   "kinds": ["service"],
-  "entryPoints": { "service": "src/Main.qml" }
+  "entryPoints": { "service": "v1796876151/Main.qml" }
 }

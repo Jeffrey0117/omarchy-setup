@@ -333,11 +333,11 @@ PanelWindow {
           Rectangle {
             visible: panel.waiting !== ""
             width: parent.width
-            height: said.height + Style.space(14)
+            height: saidText.height + Style.space(14)
             color: Util.alpha(panel.tint, 0.16)
 
             Text {
-              id: said
+              id: saidText
               textFormat: Text.PlainText
               x: Style.space(10)
               y: Style.space(7)
