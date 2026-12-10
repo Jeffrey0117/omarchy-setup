@@ -118,6 +118,16 @@ def note_peak(degrees, alerting):
         os.replace(path + ".tmp", path)
 
 
+def note_busy(usage):
+    """The programs that did real work over the last interval, for usage.py to
+    tell a Claude session that is working from one that is waiting."""
+    os.makedirs(RUNTIME, exist_ok=True)
+    path = os.path.join(RUNTIME, "busy.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as handle:
+        json.dump({str(pid): round(share) for pid, share in usage.items() if share >= 2}, handle)
+    os.replace(path + ".tmp", path)
+
+
 def publish(alert):
     os.makedirs(RUNTIME, exist_ok=True)
     target = os.path.join(RUNTIME, "alert.json")
@@ -139,6 +149,7 @@ def main():
         span = max(moment - at, 0.001)
         usage = {pid: (ticks - before[pid][0]) / TICKS / span * 100 for pid, (ticks, _) in now.items() if pid in before}
         before, at = now, moment
+        note_busy(usage)
         mine = os.getpid()
         busiest = max((pid for pid in usage if pid != mine), key=lambda pid: usage[pid], default=None)
         degrees = temperature()

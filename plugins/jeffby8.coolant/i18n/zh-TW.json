@@ -6,5 +6,15 @@
   "card.agree": "同意",
   "card.leave": "不用",
   "card.peak": "今天最高 %1°C（%2），%3°C 變紅",
-  "card.limit": "%1°C 變紅"
+  "card.limit": "%1°C 變紅",
+  "open.sessions": "Claude",
+  "open.sessionsAmount": "開 %1 個，%2 個在跑 · %3 GB",
+  "open.workingLimit": "同時跑最好 ≤ %1",
+  "open.tooManyWorking": "同時跑超過 %1 個，會燙",
+  "open.tabs": "Chrome",
+  "open.tabsAmount": "約 %1 個分頁 · %2 GB",
+  "open.memory": "記憶體",
+  "open.memoryAmount": "%1 / %2 GB",
+  "open.room": "大約還能再開 %1 個對話",
+  "open.full": "滿了，先關掉一些"
 }

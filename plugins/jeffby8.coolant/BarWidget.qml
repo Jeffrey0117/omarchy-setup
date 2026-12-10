@@ -26,6 +26,8 @@ BarWidget {
   property string remedyKind: "none"
   property var machine: null
   property var today: null
+  // What is open now, read each time the card opens.
+  property var usage: null
   property bool popupOpen: false
 
   // Amber starts this far under the limit.
@@ -70,6 +72,11 @@ BarWidget {
     if (!popupOpen) return
     if (!root.machine && !specs.running) specs.running = true
     todayFile.reload()
+    if (!usageProc.running) usageProc.running = true
+  }
+
+  function gigabytes(megabytes) {
+    return Commons.I18n.formatNumber(Math.round(megabytes / 102.4) / 10, 1)
   }
 
   Process {
@@ -83,6 +90,12 @@ BarWidget {
     id: specs
     command: ["python3", "-I", root.scriptPath("specs.py")]
     stdout: StdioCollector { onStreamFinished: root.machine = root.readJson(text) }
+  }
+
+  Process {
+    id: usageProc
+    command: ["python3", "-I", root.scriptPath("usage.py")]
+    stdout: StdioCollector { onStreamFinished: root.usage = root.readJson(text) }
   }
 
   FileView {
@@ -175,6 +188,62 @@ BarWidget {
             ? strings.t("card.peak").arg(Commons.I18n.formatNumber(root.today.max)).arg(String(root.today.maxAt || "")).arg(Commons.I18n.formatNumber(root.limit))
             : strings.t("card.limit").arg(Commons.I18n.formatNumber(root.limit))
         }
+      }
+
+      // What is open now, against what this machine carries. How many can
+      // be open is memory's limit; how many can work at once is the cores'.
+      Column {
+        id: open
+        visible: root.usage !== null
+        width: parent.width
+        spacing: Style.space(2)
+
+        readonly property var u: root.usage || ({})
+        readonly property bool tooManyWorking: Number(u.working) > Number(u.cores)
+        readonly property bool tight: Number(u.room) < 1
+
+        component Usage: Item {
+          property string label: ""
+          property string amount: ""
+          property string advice: ""
+          property color adviceColor: Commons.Color.popups.text
+          width: open.width
+          height: left.implicitHeight
+          Line { id: left; text: parent.label; font.bold: true }
+          Line {
+            anchors.left: left.right
+            anchors.leftMargin: Style.space(8)
+            anchors.baseline: left.baseline
+            opacity: 0.75
+            font.pixelSize: Style.font.caption
+            text: parent.amount
+          }
+          Line {
+            anchors.right: parent.right
+            anchors.baseline: left.baseline
+            font.pixelSize: Style.font.caption
+            color: parent.adviceColor
+            text: parent.advice
+          }
+        }
+
+        Usage {
+          label: strings.t("open.sessions")
+          amount: strings.t("open.sessionsAmount").arg(Commons.I18n.formatNumber(Number(open.u.sessions) || 0)).arg(Commons.I18n.formatNumber(Number(open.u.working) || 0)).arg(root.gigabytes(Number(open.u.sessionMb) || 0))
+          advice: strings.t(open.tooManyWorking ? "open.tooManyWorking" : "open.workingLimit").arg(Commons.I18n.formatNumber(Number(open.u.cores) || 0))
+          adviceColor: open.tooManyWorking ? root.warm : root.cool
+        }
+        Usage {
+          label: strings.t("open.tabs")
+          amount: strings.t("open.tabsAmount").arg(Commons.I18n.formatNumber(Number(open.u.tabs) || 0)).arg(root.gigabytes(Number(open.u.chromeMb) || 0))
+        }
+        Usage {
+          label: strings.t("open.memory")
+          amount: strings.t("open.memoryAmount").arg(root.gigabytes(Number(open.u.usedMb) || 0)).arg(root.gigabytes(Number(open.u.totalMb) || 0))
+          advice: open.tight ? strings.t("open.full") : strings.t("open.room").arg(Commons.I18n.formatNumber(Number(open.u.room) || 0))
+          adviceColor: open.tight ? root.hot : root.cool
+        }
+        Rectangle { width: parent.width; height: 1; color: Commons.Color.popups.border; opacity: 0.5 }
       }
 
       Line {

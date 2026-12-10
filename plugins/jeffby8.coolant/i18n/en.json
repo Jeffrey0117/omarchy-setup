@@ -6,5 +6,15 @@
   "card.agree": "Do it",
   "card.leave": "Leave it",
   "card.peak": "today's high %1°C at %2, red at %3°C",
-  "card.limit": "red at %1°C"
+  "card.limit": "red at %1°C",
+  "open.sessions": "Claude",
+  "open.sessionsAmount": "%1 open, %2 working · %3 GB",
+  "open.workingLimit": "at most %1 working at once",
+  "open.tooManyWorking": "over %1 working: it will run hot",
+  "open.tabs": "Chrome",
+  "open.tabsAmount": "about %1 tabs · %2 GB",
+  "open.memory": "Memory",
+  "open.memoryAmount": "%1 / %2 GB",
+  "open.room": "room for about %1 more sessions",
+  "open.full": "full: close something first"
 }
