@@ -379,6 +379,14 @@ PanelWindow {
   // Tab: back to the one come from, and again to return, to go between two.
   property string cameFrom: ""
 
+  // What is at work is shown by a slow blink, in two steps and not a fade:
+  // a fade has the whole panel drawn sixty times a second for as long as
+  // anything is at work, which on a slow machine is felt in the typing.
+  property bool beat: true
+  Timer { interval: 800; running: panel.shownNow && panel.workingCount > 0; repeat: true; onTriggered: panel.beat = !panel.beat; onRunningChanged: if (!running) panel.beat = true }
+  // Something was typed: the sessions need not be read again just now.
+  signal typed()
+
   // What is marked in an answer with the mouse is copied as it is marked,
   // as a terminal does it; marking in one piece lets go of the others.
   property var marked: null
@@ -664,13 +672,7 @@ PanelWindow {
             font.family: Style.font.family
             font.pixelSize: Math.round(Style.font.body * 1.15)
 
-            SequentialAnimation on opacity {
-              running: row.working
-              loops: Animation.Infinite
-              alwaysRunToEnd: true
-              NumberAnimation { to: 0.35; duration: Style.duration(700) }
-              NumberAnimation { to: 1; duration: Style.duration(700) }
-            }
+            opacity: row.working && !panel.beat ? 0.4 : 1
           }
 
           Text {
@@ -786,13 +788,7 @@ PanelWindow {
         // warning colour if it seems never to have arrived.
         color: panel.lost ? Commons.Color.urgent : panel.atWork ? panel.tint : Util.alpha(panel.tint, 0.5)
 
-        SequentialAnimation on opacity {
-          running: panel.shownNow && panel.atWork
-          loops: Animation.Infinite
-          onRunningChanged: if (!running) rule.opacity = 1
-          NumberAnimation { to: 0.35; duration: 900; easing.type: Easing.InOutSine }
-          NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
-        }
+        opacity: panel.atWork && !panel.beat ? 0.4 : 1
 
         Rectangle {
           visible: panel.shownNow && panel.onItsWay
@@ -1036,6 +1032,7 @@ PanelWindow {
           selectionColor: Util.alpha(Commons.Color.foreground, 0.3)
           font.family: panel.readingFamily
           font.pixelSize: panel.readingSize
+          onTextEdited: panel.typed()
 
           Keys.priority: Keys.BeforeItem
           Keys.onPressed: function(event) {

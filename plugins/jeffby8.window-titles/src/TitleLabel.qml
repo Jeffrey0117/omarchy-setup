@@ -32,7 +32,7 @@ PanelWindow {
   // Which of the workspace's windows this is, and of how many, ahead of the
   // title: "2/3". Left out of a window that is alone. A window pinned to the
   // left has a pin there instead: Super + Left and Right pass it by.
-  readonly property string caption: !info ? "" : (info.done ? "\u2713 " : "") + (info.pinned ? "\ud83d\udccc " : info.total > 1 ? info.index + "/" + info.total + "  " : "") + info.title
+  readonly property string caption: !info ? "" : (info.pinned ? "\ud83d\udccc " : info.total > 1 ? info.index + "/" + info.total + "  " : "") + info.title
   // Outside the pill, a dot for each window before this one to its left and
   // for each after to its right: what Super + Left and Right lead to.
   readonly property int most: 6
@@ -54,8 +54,11 @@ PanelWindow {
   readonly property int insetRight: Style.space(14)
   readonly property int lift: Math.round(pillHeight / 2)
   readonly property int maxWidth: info ? Math.max(Style.space(60), Math.min(Style.space(340), info.width - insetRight * 2)) : Style.space(60)
-  readonly property int dotRoom: info && info.busy ? dot.width + Style.space(5) : 0
-  readonly property int pillWidth: Math.min(maxWidth, Math.ceil(metrics.advanceWidth) + dotRoom + padX * 2)
+  // A Claude Code session's state, in a badge at the label's right end: at
+  // work, or finished with an answer not yet read.
+  readonly property string badge: !info ? "" : info.busy ? "在跑" : info.done ? "完成" : ""
+  readonly property int badgeRoom: badge !== "" ? Math.ceil(badgeMetrics.advanceWidth) + Style.space(12) + Style.space(6) : 0
+  readonly property int pillWidth: Math.min(maxWidth, Math.ceil(metrics.advanceWidth) + badgeRoom + padX * 2)
 
   readonly property int pillLeft: !info || !home ? 0
     : Math.max(home.x, Math.min(home.x + home.width - pillWidth, info.x + Math.round((info.width - pillWidth) / 2)))
@@ -79,6 +82,12 @@ PanelWindow {
     id: metrics
     font: label.font
     text: window.caption
+  }
+
+  TextMetrics {
+    id: badgeMetrics
+    font: badgeText.font
+    text: window.badge
   }
 
   component Steps: Row {
@@ -125,26 +134,37 @@ PanelWindow {
 
     Behavior on color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
 
-    // A Claude Code session at work.
     Rectangle {
-      id: dot
-      visible: !!window.info && window.info.busy
-      width: Style.space(6)
-      height: width
-      radius: width / 2
-      anchors.left: parent.left
-      anchors.leftMargin: window.padX
+      visible: window.badge !== ""
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(3)
       anchors.verticalCenter: parent.verticalCenter
-      color: label.color
+      width: window.badgeRoom - Style.space(6)
+      height: parent.height - Style.space(6)
+      radius: height / 2
+      color: window.info && window.info.busy ? "#f0c64a" : "#5fd17a"
+      border.width: 1
+      border.color: Util.alpha(Commons.Color.background, 0.9)
+
+      Text {
+        id: badgeText
+        textFormat: Text.PlainText
+        anchors.centerIn: parent
+        text: window.badge
+        color: "#16202a"
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+        font.bold: true
+      }
     }
 
     Text {
       id: label
       textFormat: Text.PlainText
       anchors.left: parent.left
-      anchors.leftMargin: window.padX + window.dotRoom
+      anchors.leftMargin: window.padX
       anchors.right: parent.right
-      anchors.rightMargin: window.padX
+      anchors.rightMargin: window.padX + (window.badgeRoom ? window.badgeRoom - Style.space(3) : 0)
       anchors.verticalCenter: parent.verticalCenter
       text: window.caption
       elide: Text.ElideRight

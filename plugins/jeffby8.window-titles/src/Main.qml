@@ -339,7 +339,9 @@ Item {
   function readKnown() { if (!lister.running) lister.running = true }
   Timer { id: readSoon; interval: 250; onTriggered: root.readKnown() }
   // While the list is open it is kept up to date.
-  Timer { interval: 3000; running: root.sessionsShown; repeat: true; onTriggered: root.readKnown() }
+  // Not while something is being typed there: reading them is work enough
+  // on a slow machine to be felt in the typing.
+  Timer { id: readOften; interval: 3000; running: root.sessionsShown; repeat: true; onTriggered: root.readKnown() }
   // A session started in a window is known a little after the window opens.
   Timer { interval: 20000; running: true; repeat: true; onTriggered: root.readKnown() }
 
@@ -702,6 +704,7 @@ Item {
       onCloseAsked: function(session) { root.closeSession(session) }
       onSaid: function(session, text) { root.say(session, text) }
       onSeen: function(session) { root.looked(session) }
+      onTyped: if (readOften.running) readOften.restart()
       readingFamily: root.readingFamily
       readingSize: root.readingSize
       onPlaced: function(x, y, width, height, tint) {
