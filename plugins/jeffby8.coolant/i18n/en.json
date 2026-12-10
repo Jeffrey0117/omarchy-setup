@@ -1,5 +1,10 @@
 {
   "tooltip.hot": "%1°C. %2 Click to deal with it.",
   "tooltip.hog": "%1 Click to deal with it.",
-  "tooltip.ok": "CPU %1°C. The light turns red at %2°C."
+  "tooltip.ok": "CPU %1°C. The light turns red at %2°C.",
+  "card.remedy": "Suggested: %1",
+  "card.agree": "Do it",
+  "card.leave": "Leave it",
+  "card.peak": "today's high %1°C at %2, red at %3°C",
+  "card.limit": "red at %1°C"
 }

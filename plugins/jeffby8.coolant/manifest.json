@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "jeffby8.coolant",
   "name": "Coolant",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "jeffby8",
   "description": "The CPU's temperature on the bar, green to red, and a fix to agree to with Enter when the machine runs hot or a program hogs the CPU",
   "kinds": [

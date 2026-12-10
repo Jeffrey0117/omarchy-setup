@@ -1,5 +1,10 @@
 {
   "tooltip.hot": "%1°C。%2 點一下處理。",
   "tooltip.hog": "%1 點一下處理。",
-  "tooltip.ok": "CPU %1°C，到 %2°C 會變紅。"
+  "tooltip.ok": "CPU %1°C，到 %2°C 會變紅。",
+  "card.remedy": "建議：%1",
+  "card.agree": "同意",
+  "card.leave": "不用",
+  "card.peak": "今天最高 %1°C（%2），%3°C 變紅",
+  "card.limit": "%1°C 變紅"
 }
