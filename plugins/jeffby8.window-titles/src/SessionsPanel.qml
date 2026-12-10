@@ -187,6 +187,9 @@ PanelWindow {
   // What the answer on show was asked: what was said from here, until the
   // session's record has caught up with it.
   readonly property string askedText: !session ? "" : pending && waiting === "" && String(session.last || "") === pending.last ? pending.text : String(session.last || "")
+  // Said and not yet taken up: on its way. Then taken up: at work.
+  readonly property bool onItsWay: waiting !== "" && !pending.ran && !lost
+  readonly property bool atWork: !!session && !session.closed && !onItsWay && !lost && (!!session.busy || waiting !== "")
   // Not taken up by the session this long after: it likely never arrived.
   readonly property bool lost: waiting !== "" && !pending.ran && now - sentAt > 20000
 
@@ -275,6 +278,7 @@ PanelWindow {
       now = sentAt
       said(session, text)
       field.text = ""
+      sentNow.restart()
     }
   }
 
@@ -496,7 +500,34 @@ PanelWindow {
         y: talkTitle.height + Style.space(8)
         width: parent.width
         height: Math.max(1, Style.space(2))
-        color: Util.alpha(panel.tint, 0.5)
+        clip: true
+        // The line under the name says where what was said has got to: a
+        // short light running along it while on its way, the whole line
+        // breathing once the session is at work, and still and in the
+        // warning colour if it seems never to have arrived.
+        color: panel.lost ? Commons.Color.urgent : panel.atWork ? panel.tint : Util.alpha(panel.tint, 0.5)
+
+        SequentialAnimation on opacity {
+          running: panel.shownNow && panel.atWork
+          loops: Animation.Infinite
+          onRunningChanged: if (!running) rule.opacity = 1
+          NumberAnimation { to: 0.35; duration: 900; easing.type: Easing.InOutSine }
+          NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
+        }
+
+        Rectangle {
+          visible: panel.shownNow && panel.onItsWay
+          width: parent.width * 0.18
+          height: parent.height
+          color: Commons.Color.foreground
+          NumberAnimation on x {
+            running: panel.shownNow && panel.onItsWay
+            loops: Animation.Infinite
+            from: -rule.width * 0.18
+            to: rule.width
+            duration: 1100
+          }
+        }
       }
 
       Flickable {
@@ -595,10 +626,13 @@ PanelWindow {
 
           // What was just said from here, on its way.
           Rectangle {
+            id: saidCard
             visible: panel.waiting !== ""
             width: parent.width
             height: saidText.height + Style.space(14)
             color: Util.alpha(panel.tint, 0.16)
+            // It comes up from the line it was typed in, as it is sent.
+            transform: Translate { id: saidRise }
 
             Text {
               id: saidText
@@ -635,6 +669,21 @@ PanelWindow {
         color: "transparent"
         border.width: Math.max(1, Style.space(2))
         border.color: panel.naming ? Commons.Color.foreground : panel.tint
+
+        // The moment of sending: the line it was typed in lights for an
+        // instant, and what was said rises into place above.
+        Rectangle {
+          id: sentLight
+          anchors.fill: parent
+          color: panel.tint
+          opacity: 0
+        }
+        ParallelAnimation {
+          id: sentNow
+          NumberAnimation { target: sentLight; property: "opacity"; from: 0.35; to: 0; duration: 380; easing.type: Easing.OutQuad }
+          NumberAnimation { target: saidRise; property: "y"; from: Style.space(18); to: 0; duration: 220; easing.type: Easing.OutCubic }
+          NumberAnimation { target: saidCard; property: "opacity"; from: 0; to: 1; duration: 220 }
+        }
 
         Text {
           id: prompt
