@@ -1738,17 +1738,22 @@ PanelWindow {
       y: parent.height - height - Style.space(12)
       width: parent.width - x * 2
       spacing: Style.space(4)
-      readonly property string line: panel.more
-        ? "R 改名　　F 分岔出新對話　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　← → 靠左靠右看後面　　↑ 變成工作區的視窗　　↓ 回中間　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回"
-        : "↑↓ 換對話　　Alt+↑↓ 捲回覆　　Tab 下個沒讀的　　Ctrl+R 已讀　　Shift+Tab 回剛剛那個　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
+      // Day to day only the two things done most and the two ways out; the
+      // rest is one key away (Ctrl + K), where the letters that act there
+      // stand bright and the keys of the list itself, for looking up, dim.
+      readonly property var acting: ("R 改名　　F 分岔出新對話　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　← → 靠左靠右看後面　　↑ 變成工作區的視窗　　↓ 回中間　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回").split("　　")
+      readonly property var everyday: ["↑↓ 換對話", "Alt+↑↓ 捲回覆", "Ctrl+R 已讀", "Shift+Tab 回剛剛那個", "Ctrl+N 新對話", "Ctrl+W 關掉", "Enter 沒打字就前往"]
+      readonly property var keys: panel.more
+        ? acting.map(function (t) { return { text: t, dim: false } }).concat(everyday.map(function (t) { return { text: t, dim: true } }))
+        : ["Enter 回覆", "Tab 下個沒讀的", "Ctrl+K 全部按鍵", "Esc 離開"].map(function (t) { return { text: t, dim: true } })
       Repeater {
-        model: hint.line.split("　　")
+        model: hint.keys
         Text {
-          required property string modelData
+          required property var modelData
           textFormat: Text.PlainText
-          text: modelData
+          text: modelData.text
           rightPadding: Style.space(20)
-          color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
+          color: modelData.dim ? Util.alpha(Commons.Color.foreground, 0.45) : Commons.Color.foreground
           font.family: Style.font.family
           font.pixelSize: Style.font.caption
         }
