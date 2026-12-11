@@ -1054,23 +1054,9 @@ PanelWindow {
           opacity: row.working && !panel.beat ? 0.4 : 1
         }
 
-        // The pointer chooses a row only over its face and its name, the
-        // row's whole height there, so that going down the faces goes from
-        // one row to the next with no gap between: over the whole row, the
-        // pointer crossing the list on its way elsewhere went through one
-        // session after another. Clicks pass through.
-        MouseArea {
-          width: name.x + Math.min(name.width, name.implicitWidth) + Style.space(8)
-          height: parent.height
-          acceptedButtons: Qt.NoButton
-          hoverEnabled: true
-          function tell() {
-            var at = mapToItem(null, mouseX, mouseY)
-            panel.hoverTo(row.index, Math.round(at.x), Math.round(at.y))
-          }
-          onEntered: tell()
-          onPositionChanged: tell()
-        }
+        // A row is chosen by a click, anywhere on it, and not by the
+        // pointer passing over: the list changed what was on show under a
+        // hand only on its way somewhere else.
         }
       }
     }
