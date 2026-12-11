@@ -9,23 +9,55 @@
 // quotes, rules; bold, italics, code and links within a line.
 //
 //   toHtml(text, { text, strong, code, heading, faint, mono })   colours as "#rrggbb"
+//
+// Two kinds of link come out of it, for whatever shows the text to act on:
+// an address (http or https), written as a Markdown link, bare in a line, or
+// alone in code, to be opened; and over every code block one whose href is
+// "copy:" and then the block's code (as encodeURIComponent leaves it), to be
+// copied.
 
 function escape(text) {
   return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+function anchor(target, label, look) {
+  return "<a href=\"" + target.replace(/"/g, "%22") + "\" style=\"color:" + (look.link || look.code) + ";\">" + label + "</a>"
+}
+
+// A bare address ends at a space, a quote, or Chinese punctuation; a full
+// stop, comma or closing bracket at its end belongs to the sentence. The
+// line is escaped already, so an angle bracket after it shows as an entity.
+var ADDRESS = /https?:\/\/[^\s"'`\u0001\u3000-\u303f\uff00-\uffef]+/g
+function addresses(text, look, hold) {
+  return text.replace(ADDRESS, function(found) {
+    var url = found.split(/&(?:lt|gt);/)[0]
+    var end = url.match(/[.,;:!?\]})]+$/)
+    if (end) {
+      var cut = end[0]
+      // A bracket closing one opened inside the address is part of it.
+      if (cut[0] === ")" && url.indexOf("(") !== -1) cut = cut.slice(1)
+      url = url.slice(0, url.length - cut.length)
+    }
+    if (!/^https?:\/\/./.test(url)) return found
+    return hold(anchor(url, url, look)) + found.slice(url.length)
+  })
 }
 
 // Within a line. Code is taken out first, so nothing inside it is read as
 // anything else, and put back at the end.
 function inline(text, look) {
   var held = []
+  function hold(html) { held.push(html); return "\u0001" + (held.length - 1) + "\u0001" }
   var out = String(text).replace(/`([^`\n]+)`/g, function(all, code) {
-    held.push("<span style=\"font-family:'" + look.mono + "'; color:" + look.code + ";\">" + escape(code) + "</span>")
-    return "\u0001" + (held.length - 1) + "\u0001"
+    var span = "<span style=\"font-family:'" + look.mono + "'; color:" + look.code + ";\">" + escape(code) + "</span>"
+    return hold(/^https?:\/\/[^\s"]+$/.test(code) ? anchor(escape(code), span, look) : span)
   })
   out = escape(out)
+  // Links are taken out as code is, so an address in one is not linked twice.
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function(all, label, target) {
-    return "<a href=\"" + target.replace(/"/g, "%22") + "\">" + label + "</a>"
+    return hold(anchor(target, label, look))
   })
+  out = addresses(out, look, hold)
   out = out.replace(/\*\*([^*\n]+?)\*\*/g, "<b style=\"color:" + look.strong + ";\">$1</b>")
   out = out.replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?![*\w])/g, "$1<i>$2</i>")
   out = out.replace(/\u0001(\d+)\u0001/g, function(all, index) { return held[Number(index)] })
@@ -86,8 +118,11 @@ function toHtml(text, look) {
       endAll()
       var code = []
       for (i++; i < lines.length && !new RegExp("^\\s*" + fence[1]).test(lines[i]); i++) code.push(lines[i])
-      out.push("<table width=\"100%\" cellpadding=\"8\" cellspacing=\"0\"><tr><td bgcolor=\"" + look.faint + "\">"
-        + "<pre style=\"font-family:'" + look.mono + "'; color:" + look.code + ";\">" + escape(code.join("\n")) + "</pre></td></tr></table>")
+      var copy = "<a href=\"copy:" + encodeURIComponent(code.join("\n")) + "\" style=\"color:" + (look.link || look.code) + "; text-decoration:none;\">" + (look.copy || "複製") + "</a>"
+      out.push("<table width=\"100%\" cellpadding=\"8\" cellspacing=\"0\">"
+        + "<tr><td bgcolor=\"" + look.faint + "\" align=\"right\">" + copy + "</td></tr>"
+        + "<tr><td bgcolor=\"" + look.faint + "\">"
+        + "<pre style=\"font-family:'" + look.mono + "'; color:" + look.code + "; white-space:pre-wrap;\">" + escape(code.join("\n")) + "</pre></td></tr></table>")
       continue
     }
 

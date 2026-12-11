@@ -16,6 +16,10 @@
 #                               one kept in tmux with no window, idle, with nothing running under it
 #   sessions wake <id> <text>   Start a session put to rest again, with no window, and say that to it
 #   sessions forget <id>        Let a session put to rest go: it is closed like any other
+#   sessions fork <id> <cwd> <name> [text]  Start a session that begins with all of another's
+#                               conversation and goes its own way from there, the other left as
+#                               it is: asked the text at once, in tmux with no window; with no
+#                               text, in a terminal window. It is given the name.
 #   sessions close <address>    Close a window: at once, unless it holds a session kept in tmux,
 #                               when the plugin asks first whether the session is to end
 #
@@ -53,19 +57,20 @@ names() {
 
 # A session just started in tmux with no window, seen through its start.
 see_started() {
-  local kept=$1
+  local kept=$1 answer=${2:-yes}
   [[ $kept =~ $SAFE ]] || exit 1
   # Claude Code asks whether the folder is trusted before it starts, and in
   # the home folder asks every time. With no window nobody can answer, so
   # for the home folder, which is where this starts them, it is answered
   # yes here (the user's say, 2026-12-10): the second of the two choices.
-  # Should that not take, a window is opened on the session to answer in.
+  # Should that not take, or the folder be another (answer: no), a window is
+  # opened on the session to answer in.
   answered=0
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
     sleep 0.5
     tm has-session -t "=$kept" || exit 0
     if tm capture-pane -p -t "=$kept:" | grep -q 'trust this folder'; then
-      if (( answered < 2 )) && tm capture-pane -p -t "=$kept:" | grep -q '❯ No, exit'; then
+      if [[ $answer == yes ]] && (( answered < 2 )) && tm capture-pane -p -t "=$kept:" | grep -q '❯ No, exit'; then
         answered=$((answered + 1))
         tm send-keys -t "=$kept:" Down
         sleep 0.2
@@ -89,6 +94,43 @@ asleep() {
 REAP_BELOW=${SESSIONS_REAP_BELOW_MB:-1500}
 # And only by a session left alone at least this long, in seconds.
 REAP_IDLE=${SESSIONS_REAP_IDLE:-1200}
+
+# The sessions another was forked from by hand: { <id>: true }. Both are
+# wanted, so these stay in the list beside their forks.
+BRANCHED="$STATE_DIR/branched.json"
+branched() {
+  if [[ -s $BRANCHED ]] && jq -e 'type == "object"' "$BRANCHED" >/dev/null 2>&1; then cat "$BRANCHED"; else echo '{}'; fi
+}
+
+# Names the session just started in a tmux session: its id is only known
+# once Claude Code has made the record of its process, a moment on. Never
+# the id it was forked from.
+name_started() {
+  local kept=$1 from=$2 name=$3 pane file pid parent id
+  [[ -n $name ]] || return 0
+  for _ in $(seq 40); do
+    sleep 0.5
+    pane=$(tm list-panes -t "=$kept:" -F '#{pane_pid}' | head -n 1 || true)
+    [[ $pane =~ ^[0-9]+$ ]] || return 0
+    for file in "$CLAUDE_DIR"/sessions/*.json; do
+      [[ -e $file ]] || continue
+      pid=$(basename "$file" .json)
+      [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
+      parent=$pid
+      for _ in 1 2 3 4; do
+        [[ $parent != "$pane" ]] || break
+        parent=$(up "$parent")
+        [[ -n $parent && $parent -gt 1 ]] || break
+      done
+      [[ $parent == "$pane" ]] || continue
+      id=$(jq -r '.sessionId // empty' "$file" 2>/dev/null || true)
+      [[ $id =~ ^[0-9a-f-]{36}$ && $id != "$from" ]] || continue
+      names | jq --arg id "$id" --arg name "$name" '.[$id] = $name' >"$NAMES.new.$$"
+      mv "$NAMES.new.$$" "$NAMES"
+      return 0
+    done
+  done
+}
 
 case "${1:-list}" in
   name)
@@ -258,6 +300,37 @@ case "${1:-list}" in
     cd "$cwd"
     kept=$(CT_DETACHED=1 "$ct" --resume "$id" "$text" | tail -n 1)
     see_started "$kept"
+    ;;
+
+  fork)
+    id=${2:-}
+    cwd=${3:-$HOME}
+    name=${4:-}
+    text=${5:-}
+    [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1
+    # A session is found again from the folder it was started in.
+    [[ -d $cwd ]] || exit 1
+    ct="$(dirname "$(readlink -f "$0")")/../../../bin/ct"
+    mkdir -p "$STATE_DIR"
+    branched | jq --arg id "$id" '.[$id] = true' >"$BRANCHED.new"
+    mv "$BRANCHED.new" "$BRANCHED"
+    cd "$cwd"
+    if [[ -z $text ]]; then
+      kept=$(CT_DETACHED=1 "$ct" --resume "$id" --fork-session | tail -n 1)
+    else
+      kept=$(CT_DETACHED=1 "$ct" --resume "$id" --fork-session "$text" | tail -n 1)
+    fi
+    [[ $kept =~ $SAFE ]] || exit 1
+    name_started "$kept" "$id" "${name:0:80}" &
+    # Nothing to ask it yet: a window on it, to type in there.
+    if [[ -z $text ]]; then
+      setsid -f omarchy-launch-terminal --dir="$cwd" -- tmux -L claude attach -t "=$kept"
+      wait
+      exit 0
+    fi
+    # Whether a folder is trusted is only answered here for the home folder.
+    (see_started "$kept" "$([[ $(readlink -f "$cwd") == "$(readlink -f "$HOME")" ]] && echo yes || echo no)") || true
+    wait
     ;;
 
   clip)
@@ -433,8 +506,10 @@ case "${1:-list}" in
     # session's file gives its folder, the title Claude gave it, and failing
     # that what was last asked. One that a later session was forked from is
     # left out: the fork has everything in it and more, and the two look alike.
+    # Not one forked from by hand (sessions fork): there both are wanted.
     now=$(date +%s)
     recent=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name '*.jsonl' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n $((MOST * 2)))
+    by_hand=$(branched | jq -r 'keys[]')
     superseded=$(
       while read -r stamp file; do
         [[ -n $file ]] || continue
@@ -442,6 +517,7 @@ case "${1:-list}" in
         [[ -n $derived ]] || continue
         parent=$(jq -r '.sessions[]? | select(.via == "fork") | .id' <<<"$derived" 2>/dev/null | head -n 1 || true)
         [[ $parent =~ ^[0-9a-f-]{36}$ ]] || continue
+        [[ $'\n'"$by_hand"$'\n' != *$'\n'"$parent"$'\n'* ]] || continue
         older=$(awk -v parent="/$parent.jsonl" -v stamp="$stamp" 'index($2, parent) && $1 < stamp { print 1; exit }' <<<"$recent")
         [[ -z $older ]] || echo "$parent"
       done <<<"$recent"
@@ -520,7 +596,7 @@ case "${1:-list}" in
     ;;
 
   *)
-    echo "Usage: sessions [list | name <id> <name> | resume <id> <cwd>]" >&2
+    echo "Usage: sessions [list | name <id> <name> | resume <id> <cwd> | fork <id> <cwd> <name> [text]]" >&2
     exit 1
     ;;
 esac

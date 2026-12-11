@@ -552,6 +552,24 @@ PanelWindow {
   property bool copied: false
   Timer { id: copiedNote; interval: 1200; onRunningChanged: panel.copied = running }
 
+  // A link in an answer, clicked. One over a code block carries its code,
+  // which is copied; an address is opened in the browser, and the list put
+  // away so that it is not in front of what opened. Nothing else is acted
+  // on: an answer is not to start a program by being clicked.
+  function follow(link) {
+    var target = String(link)
+    if (target.indexOf("copy:") === 0) {
+      var code = ""
+      try { code = decodeURIComponent(target.slice(5)) } catch (e) { return }
+      if (code === "") return
+      Quickshell.execDetached(["wl-copy", "--", code])
+      copiedNote.restart()
+    } else if (/^https?:\/\//.test(target)) {
+      Quickshell.execDetached(["xdg-open", target])
+      dismissed()
+    }
+  }
+
   // What was typed to a session and not sent is kept for it, and is in the
   // line again when the session is come back to.
   property var unsent: ({})
@@ -1349,6 +1367,12 @@ PanelWindow {
             selectionColor: Util.alpha(panel.tint, 0.4)
             selectedTextColor: Commons.Color.foreground
             onSelectedTextChanged: panel.selected(this)
+            onLinkActivated: function(link) { panel.follow(link) }
+            MouseArea {
+              anchors.fill: parent
+              acceptedButtons: Qt.NoButton
+              cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor
+            }
             text: panel.leadHtml
             color: Commons.Color.foreground
             font.family: panel.readingFamily
@@ -1367,6 +1391,12 @@ PanelWindow {
             selectionColor: Util.alpha(panel.tint, 0.4)
             selectedTextColor: Commons.Color.foreground
             onSelectedTextChanged: panel.selected(this)
+            onLinkActivated: function(link) { panel.follow(link) }
+            MouseArea {
+              anchors.fill: parent
+              acceptedButtons: Qt.NoButton
+              cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor
+            }
             // Always rich text: a TextEdit going from rich to plain after its
             // words changed shows them as the HTML Qt made of them. The
             // lines below that are not an answer have no markup in them.
@@ -1397,6 +1427,12 @@ PanelWindow {
             selectionColor: Util.alpha(panel.tint, 0.4)
             selectedTextColor: Commons.Color.foreground
             onSelectedTextChanged: panel.selected(this)
+            onLinkActivated: function(link) { panel.follow(link) }
+            MouseArea {
+              anchors.fill: parent
+              acceptedButtons: Qt.NoButton
+              cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor
+            }
             text: panel.asksHtml
             color: panel.tint
             font.family: panel.readingFamily
