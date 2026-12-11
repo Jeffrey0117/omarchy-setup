@@ -12,7 +12,8 @@ import "Markdown.js" as Markdown
 // order mail is: the answers not yet
 // read on top, then the ones sent off and at work, then the ones read and
 // waiting to be answered, then the ones closed lately. Opening it is reading
-// what has come in, top to bottom. On the right the chosen one: what was last
+// what has come in, top to bottom; an answer stays unread until it is marked
+// read (Ctrl + R) or answered. On the right the chosen one: what was last
 // asked of it and what it answered, and under that a line to type the next
 // thing to say, as in the session itself.
 //
@@ -269,7 +270,7 @@ PanelWindow {
         if (String(sessions[n].last || "").trim() !== draftText.trim()) {
           var carried = {}
           for (var held in sent) carried[held] = sent[held]
-          carried[come] = { text: draftText, reply: String(sessions[n].reply || ""), last: String(sessions[n].last || ""), ran: false }
+          carried[come] = { text: draftText, reply: String(sessions[n].reply || ""), last: String(sessions[n].last || ""), ran: false, at: Date.now() }
           sent = carried
         }
         sentAt = Date.now()
@@ -300,7 +301,7 @@ PanelWindow {
         delete next[one.address || one.id]
         changed = true
       } else if (one.busy && !entry.ran) {
-        next[one.address || one.id] = { text: entry.text, reply: entry.reply, last: entry.last, ran: true }
+        next[one.address || one.id] = { text: entry.text, reply: entry.reply, last: entry.last, ran: true, at: entry.at || 0 }
         changed = true
       } else if ((answered && recorded) || (entry.ran && !one.busy)) {
         // Answered and on record, or its turn over: nothing left to stand in for.
@@ -327,7 +328,7 @@ PanelWindow {
   readonly property bool onItsWay: waiting !== "" && !pending.ran && !lost
   readonly property bool atWork: !!session && !session.closed && !onItsWay && !lost && (!!session.busy || waiting !== "")
   // Not taken up by the session this long after: it likely never arrived.
-  readonly property bool lost: waiting !== "" && !pending.ran && now - sentAt > 20000
+  readonly property bool lost: waiting !== "" && !pending.ran && now - (pending.at || sentAt) > 20000
 
   // What a session says is set for reading, not as a terminal: a text face
   // at a size to read from where one sits, lines apart, and no wider than is
@@ -442,7 +443,7 @@ PanelWindow {
     }
     return ""
   }
-  function flat(text) { return String(text || "").replace(/\s+/g, " ").trim().slice(0, 160) }
+  function flat(text) { return withMarks(text).replace(/\s+/g, " ").trim().slice(0, 160) }
   // What stands under a session's name: at work, "正在輸入…"; said to and
   // not yet answered, what was said; otherwise how its answer begins.
   function preview(one) {
@@ -466,7 +467,7 @@ PanelWindow {
 
   // With several at work, two keys go round them without the list being
   // looked through. Tab: to the next one that has finished and not been
-  // read, the longest waiting first; the one left counts as read. Shift +
+  // read, the longest waiting first. Shift +
   // Tab: back to the one come from, and again to return, to go between two.
   property string cameFrom: ""
 
@@ -481,11 +482,40 @@ PanelWindow {
       onStreamFinished: {
         var place = text.trim()
         if (place === "") { field.paste(); return }
-        field.insert(field.cursorPosition, (field.cursorPosition > 0 && !/\s$/.test(field.text.slice(0, field.cursorPosition)) ? " " : "") + place + " ")
+        field.insert(field.cursorPosition, (field.cursorPosition > 0 && !/\s$/.test(field.text.slice(0, field.cursorPosition)) ? " " : "") + panel.picture(place) + " ")
         panel.typed()
       }
     }
   }
+  // The file's place is long and says nothing to the one typing: in the line
+  // a picture stands as a short mark, [圖1], and the place goes in its stead
+  // as the line is sent. What was said is shown with the mark again.
+  property var pictures: ({})
+  property int pictureCount: 0
+  readonly property var pictureMark: /\[圖\d+\]/g
+  readonly property var picturePlace: /\S*\/omarchy-setup\/pasted\/[\w.-]+/g
+  function picture(place) {
+    pictureCount += 1
+    var mark = "[圖" + pictureCount + "]"
+    var next = Object.assign({}, pictures)
+    next[mark] = place
+    pictures = next
+    return mark
+  }
+  function withPlaces(text) {
+    return String(text || "").replace(pictureMark, function(mark) { return pictures[mark] || mark })
+  }
+  function withMarks(text) {
+    return String(text || "").replace(picturePlace, function(place) {
+      for (var mark in pictures) if (pictures[mark] === place) return mark
+      return "[圖]"
+    })
+  }
+  // An answer is read when it is said to be, and not by being on show: Ctrl
+  // + R, or the button beside the session's name. Saying the next thing to
+  // it reads it as well (Main.qml).
+  readonly property bool toRead: !!session && !session.closed && !session.busy && !!session.done
+  function markRead() { if (toRead) seen(session) }
   // How far down the list the chosen row is: where the row marked goes.
   property real markY: 0
 
@@ -539,6 +569,72 @@ PanelWindow {
     for (var key in unsent) if (key !== keyOf(one)) next[key] = unsent[key]
     unsent = next
   }
+  // Both, what was typed and not sent and what was said and not yet
+  // answered, are also written to a file, and read back when the list is
+  // made: the shell starting again would otherwise lose them, and something
+  // said just before it did would be gone with nothing to say so. Read
+  // back, what was said and never taken up shows as not having arrived.
+  property bool saidRead: false
+  FileView {
+    id: saidFile
+    path: Quickshell.env("HOME") + "/.local/state/omarchy/window-titles-said.json"
+    printErrors: false
+    onLoaded: panel.takeSaid(text())
+    onLoadFailed: panel.takeSaid("")
+  }
+  function takeSaid(raw) {
+    if (saidRead) return
+    saidRead = true
+    var kept = null
+    try { kept = JSON.parse(raw) } catch (e) {}
+    if (!kept || typeof kept !== "object") return
+    var typedBefore = {}
+    var saidBefore = {}
+    var key
+    for (key in kept.unsent || {}) if (typeof kept.unsent[key] === "string") typedBefore[key] = kept.unsent[key].slice(0, 4000)
+    for (key in kept.sent || {}) {
+      var entry = kept.sent[key]
+      if (!entry || typeof entry.text !== "string") continue
+      saidBefore[key] = { text: entry.text.slice(0, 4000), reply: String(entry.reply || ""), last: String(entry.last || ""), ran: !!entry.ran, at: Number(entry.at) || 0 }
+    }
+    // What has been typed or said since the list was made stands.
+    for (key in unsent) typedBefore[key] = unsent[key]
+    for (key in sent) saidBefore[key] = sent[key]
+    unsent = typedBefore
+    sent = saidBefore
+    now = Date.now()
+    if (shownNow && field.text === "") recall(session)
+  }
+  Timer { id: saveSoon; interval: 400; onTriggered: panel.saveSaid() }
+  onUnsentChanged: saveSoon.restart()
+  onSentChanged: saveSoon.restart()
+  function saveSaid() {
+    if (!saidRead) return
+    // Only for the sessions there are: one closed takes its lines with it.
+    var there = {}
+    var any = false
+    for (var i = 0; i < sessions.length; i++) if (!sessions[i].closed) { there[keyOf(sessions[i])] = true; any = true }
+    var typedNow = {}
+    var saidNow = {}
+    var key
+    for (key in unsent) if (!any || there[key]) typedNow[key] = unsent[key]
+    for (key in sent) if (!any || there[key]) saidNow[key] = sent[key]
+    saidFile.setText(JSON.stringify({ unsent: typedNow, sent: saidNow }) + "\n")
+  }
+  // For looking at from outside (omarchy-shell window-titles drafts ""):
+  // both as JSON, a session's lines dropped first when its key is given.
+  function heldLines(drop) {
+    if (drop) {
+      var typedLeft = {}
+      var saidLeft = {}
+      var key
+      for (key in unsent) if (key !== drop) typedLeft[key] = unsent[key]
+      for (key in sent) if (key !== drop) saidLeft[key] = sent[key]
+      unsent = typedLeft
+      sent = saidLeft
+    }
+    return JSON.stringify({ read: saidRead, unsent: unsent, sent: sent })
+  }
   // Which session is on show: going to another is felt, in the row marked
   // sliding to it and its words coming up into place.
   readonly property string chosenKey: session ? keyOf(session) : ""
@@ -561,7 +657,6 @@ PanelWindow {
       if (to < 0 || (one.doneAt || 0) < (shown[to].doneAt || 0)) to = i
     }
     if (to < 0) return
-    if (session && session.done && !session.busy) seen(session)
     goTo(to)
   }
   function goBack() {
@@ -649,8 +744,13 @@ PanelWindow {
     command: ["sh", "-c", "hyprctl -j devices | jq -r '[.keyboards[] | select(.capsLock)] | length'"]
     stdout: StdioCollector { onStreamFinished: panel.capsOn = parseInt(String(text).trim(), 10) > 0 }
   }
-  // Asked when the list comes up and after the key itself, not all the time.
+  // Asked when the list comes up and after the key itself, pressed and let
+  // go: Caps Lock goes on as the key goes down but off only as it comes up,
+  // so asking after the press alone still finds it on. While it is said to
+  // be on it is asked again every second, so that it never stays said so by
+  // a key that did not come here.
   Timer { id: capsSoon; interval: 120; onTriggered: if (!capsAsk.running) capsAsk.running = true }
+  Timer { interval: 1000; repeat: true; running: panel.shownNow && panel.capsOn; onTriggered: if (!capsAsk.running) capsAsk.running = true }
   Connections { target: panel; function onShownNowChanged() { panel.hoverAt = null; if (panel.shownNow) capsSoon.restart() } }
 
   // Big Type (Super + Z) over the list types into the line here: what it
@@ -668,8 +768,10 @@ PanelWindow {
   }
 
   function enter() {
-    var text = field.text.trim()
+    var text = naming ? field.text.trim() : withPlaces(field.text.trim())
     if (!session) { dismissed(); return }
+    // What seems never to have arrived is said again by Enter alone.
+    if (text === "" && lost && !naming && !session.draft) text = pending.text
     if (session.draft) {
       if (launching) return
       field.text = ""
@@ -697,7 +799,7 @@ PanelWindow {
     } else {
       var next = {}
       for (var key in sent) next[key] = sent[key]
-      next[session.address || session.id] = { text: text, reply: String(session.reply || ""), last: String(session.last || ""), ran: false }
+      next[session.address || session.id] = { text: text, reply: String(session.reply || ""), last: String(session.last || ""), ran: false, at: Date.now() }
       sent = next
       sentAt = Date.now()
       now = sentAt
@@ -1037,7 +1139,7 @@ PanelWindow {
       Text {
         id: talkTitle
         textFormat: Text.PlainText
-        width: parent.width - talkPlace.width - Style.space(12) - (talkClose.visible ? talkClose.width + Style.space(10) : 0)
+        width: parent.width - talkPlace.width - Style.space(12) - (talkClose.visible ? talkClose.width + Style.space(10) : 0) - (talkRead.visible ? talkRead.width + Style.space(10) : 0)
         text: panel.session ? panel.session.title : ""
         elide: Text.ElideRight
         maximumLineCount: 1
@@ -1050,14 +1152,48 @@ PanelWindow {
       Text {
         id: talkPlace
         textFormat: Text.PlainText
-        anchors.right: talkClose.visible ? talkClose.left : parent.right
-        anchors.rightMargin: talkClose.visible ? Style.space(10) : 0
+        anchors.right: talkRead.visible ? talkRead.left : talkClose.visible ? talkClose.left : parent.right
+        anchors.rightMargin: talkRead.visible || talkClose.visible ? Style.space(10) : 0
         anchors.baseline: talkTitle.baseline
         text: panel.copied ? "已複製" : panel.justIn ? "✓ 回覆來了" : panel.session ? panel.session.where : ""
         color: panel.copied ? panel.tint : panel.justIn ? panel.lampDone : Util.alpha(Commons.Color.foreground, 0.5)
         font.bold: panel.justIn
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
+      }
+
+      // Marks the answer on show as read, as Ctrl + R does. There only while
+      // it is unread, in the colour an unread answer has in the list.
+      Rectangle {
+        id: talkRead
+        visible: panel.toRead
+        anchors.right: talkClose.visible ? talkClose.left : parent.right
+        anchors.rightMargin: talkClose.visible ? Style.space(10) : 0
+        anchors.verticalCenter: talkTitle.verticalCenter
+        width: readMark.implicitWidth + Style.space(18)
+        height: talkClose.height
+        radius: Style.space(4)
+        color: readArea.containsMouse ? panel.lampDone : Util.alpha(panel.lampDone, 0.16)
+        border.width: 1
+        border.color: panel.lampDone
+
+        Text {
+          id: readMark
+          textFormat: Text.PlainText
+          anchors.centerIn: parent
+          text: "✓ 標為已讀　Ctrl+R"
+          color: readArea.containsMouse ? "#0f1720" : panel.lampDone
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          font.bold: true
+        }
+        MouseArea {
+          id: readArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: { panel.markRead(); field.forceActiveFocus() }
+        }
       }
 
       // Closes the chosen session, as Ctrl + W does: asked twice if it is at
@@ -1203,7 +1339,7 @@ PanelWindow {
               y: Style.space(9)
               width: Math.min(implicitWidth, words.width * 0.82 - Style.space(24))
               wrapMode: Text.Wrap
-              text: panel.askedText
+              text: panel.withMarks(panel.askedText)
               color: Util.alpha(Commons.Color.foreground, 0.9)
               font.family: panel.readingFamily
               font.pixelSize: panel.readingSize - 1
@@ -1299,22 +1435,38 @@ PanelWindow {
               y: Style.space(7)
               width: Math.min(implicitWidth, words.width * 0.82 - Style.space(24))
               wrapMode: Text.Wrap
-              text: panel.askedBelow
+              text: panel.withMarks(panel.askedBelow)
               color: Commons.Color.foreground
               font.family: panel.readingFamily
               font.pixelSize: panel.readingSize - 1
             }
           }
 
-          Text {
+          // That it is at work, as the other side's bubble in a chat: a bare
+          // word at the pane's edge stands beside the list and reads as a
+          // note on the row next to it there.
+          Rectangle {
             id: atWorkNote
-            visible: text !== ""
-            textFormat: Text.PlainText
-            text: !panel.session || panel.session.closed ? "" : panel.lost ? "好像沒送到，再送一次看看" : panel.waiting !== "" && !panel.pending.ran ? "送出中…" : panel.session.busy || panel.waiting !== "" ? "● 在跑…" : ""
-            color: panel.lost || (panel.waiting !== "" && !panel.pending.ran) ? panel.tint : panel.lampWorking
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            font.bold: true
+            visible: atWorkWord.text !== ""
+            width: atWorkWord.width + Style.space(24)
+            height: atWorkWord.height + Style.space(14)
+            radius: Style.space(8)
+            color: Util.alpha(atWorkWord.color, 0.14)
+
+            Text {
+              id: atWorkWord
+              textFormat: Text.PlainText
+              x: Style.space(12)
+              y: Style.space(7)
+              width: Math.min(implicitWidth, words.width - Style.space(24))
+              elide: Text.ElideMiddle
+              maximumLineCount: 1
+              text: !panel.session || panel.session.closed ? "" : panel.lost ? "好像沒送到，按 Enter 再送一次" : panel.waiting !== "" && !panel.pending.ran ? "送出中…" : panel.session.busy || panel.waiting !== "" ? "● " + panel.session.title + " 在跑…" : ""
+              color: panel.lost || (panel.waiting !== "" && !panel.pending.ran) ? panel.tint : panel.lampWorking
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+              font.bold: true
+            }
           }
           // Room under what was said, for it to stand at the top.
           Item {
@@ -1372,6 +1524,7 @@ PanelWindow {
             : panel.session.closed ? "Enter 把它接回來"
             : panel.session.kept && !panel.session.tmux && !panel.session.asleep ? "Enter 開一個視窗接回它"
             : panel.session.kept ? "跟它說…　留空按 Enter 開一個視窗看它"
+            : panel.lost ? "剛剛那句好像沒送到，按 Enter 再送一次"
             : panel.sure !== "" ? "還在跑，再按一次 Ctrl+W 才關"
             : "跟它說…　留空按 Enter 前往"
           color: Util.alpha(Commons.Color.foreground, 0.38)
@@ -1391,7 +1544,7 @@ PanelWindow {
           selectionColor: Util.alpha(Commons.Color.foreground, 0.3)
           font.family: panel.readingFamily
           font.pixelSize: panel.readingSize
-          onTextEdited: panel.typed()
+          onTextEdited: { panel.typed(); panel.keep() }
           // Composing with an input method edits nothing until a word is
           // taken, and its keys never reach Keys.onPressed: without this the
           // sessions are read again every few seconds all through it, which
@@ -1399,6 +1552,7 @@ PanelWindow {
           onPreeditTextChanged: { panel.typed(); panel.keyAt = Date.now() }
 
           Keys.priority: Keys.BeforeItem
+          Keys.onReleased: function(event) { if (event.key === Qt.Key_CapsLock) capsSoon.restart() }
           Keys.onPressed: function(event) {
             // Any key, not only typing, puts off the next reading of the
             // sessions: it is felt in going down the list as much.
@@ -1434,13 +1588,14 @@ PanelWindow {
             } else if (event.key === Qt.Key_Backtab) {
               panel.goBack()
             } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
-              // The arrows alone are the answer's, a few lines at a time:
-              // reading is what is done here most. With Alt, the next
-              // session. (Super with an arrow is Hyprland's, and never
-              // gets here.)
+              // The arrows alone go to the next session: going down the
+              // list is what they are reached for, and Alt with them was
+              // found awkward. With Alt they move the answer a few lines;
+              // Page Up and Page Down move it a page. (Super with an arrow
+              // is Hyprland's, and never gets here.)
               var step = event.key === Qt.Key_Down ? 1 : -1
-              if (event.modifiers & (Qt.AltModifier | Qt.MetaModifier)) panel.choose(step)
-              else view.nudge(step)
+              if (event.modifiers & (Qt.AltModifier | Qt.MetaModifier)) view.nudge(step)
+              else panel.choose(step)
             } else if (event.key === Qt.Key_PageUp) {
               view.page(-1)
             } else if (event.key === Qt.Key_PageDown) {
@@ -1453,6 +1608,11 @@ PanelWindow {
               view.contentY = 0
             } else if (control && event.key === Qt.Key_V && panel.helper !== "") {
               if (!clip.running) clip.running = true
+            } else if (event.key === Qt.Key_Backspace && field.selectedText === "" && /\[圖\d+\]$/.test(field.text.slice(0, field.cursorPosition))) {
+              // A picture's mark goes in one piece: half of one names nothing.
+              var mark = field.text.slice(0, field.cursorPosition).match(/\[圖\d+\]$/)[0]
+              field.remove(field.cursorPosition - mark.length, field.cursorPosition)
+              panel.keep()
             } else if (control && (event.key === Qt.Key_Equal || event.key === Qt.Key_Plus)) {
               panel.larger(0.1)
             } else if (control && event.key === Qt.Key_Minus) {
@@ -1461,6 +1621,8 @@ PanelWindow {
               panel.solid(0.04)
             } else if (control && event.key === Qt.Key_BracketLeft) {
               panel.solid(-0.04)
+            } else if (control && event.key === Qt.Key_R) {
+              panel.markRead()
             } else if (control && event.key === Qt.Key_N) {
               panel.draft()
             } else if (control && event.key === Qt.Key_W) {
@@ -1483,14 +1645,13 @@ PanelWindow {
       y: parent.height - height - Style.space(12)
       text: panel.more
         ? "R 改名　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回"
-        : "↑↓ 捲回覆　　Alt+↑↓ 換對話　　Tab 下個做完的　　Shift+Tab 回剛剛那個　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
+        : "↑↓ 換對話　　Alt+↑↓ 捲回覆　　Tab 下個沒讀的　　Ctrl+R 已讀　　Shift+Tab 回剛剛那個　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
       color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
     }
   }
 
-  Timer { interval: 1500; running: !!panel.session && !!panel.session.done && !panel.session.busy; onTriggered: panel.seen(panel.session) }
   Timer { interval: 1000; running: panel.waiting !== ""; repeat: true; onTriggered: panel.now = Date.now() }
 
   Component.onCompleted: field.forceActiveFocus()

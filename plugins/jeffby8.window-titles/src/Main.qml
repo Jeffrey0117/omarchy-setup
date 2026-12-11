@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Commons
 import "TitlesModel.js" as TitlesModel
+import "Unread.js" as Unread
 
 // A label on the top edge of every window on show, with the window's title.
 // Hyprland draws no title bars and the terminal has no tabs, so a window is
@@ -47,7 +48,7 @@ Item {
         hue: root.hueOf(root.slots[address]),
         index: 1,
         total: 1,
-        done: !!root.finished[address],
+        done: Unread.atOf(root.unread, root.sessionOf(address), address) > 0,
         floating: !!ipc.floating,
         pinned: TitlesModel.hasTag(ipc.tags, "pinned-left"),
         covered: false,
@@ -160,17 +161,71 @@ Item {
     function onValuesChanged() { root.syncSlots() }
   }
 
-  // A Claude Code session that has finished its turn while nobody was looking:
-  // a notification says which, and takes you there when acted on, and its
-  // label carries a tick until the window is next focused. Watched on every
-  // workspace, by the mark the session puts in its window's title.
-  // Address to when it finished, so the list can set the answers waiting in
-  // the order they came.
-  property var finished: ({})
-  // Address to when the session there was first seen at work.
+  // Which answers have not been read (Unread.js). Every turn that ends
+  // leaves its session unread, with a window or without, looked at or not:
+  // it is read when marked so (the list's Ctrl + R and button, a click on a
+  // label's badge, Super + Shift + U) or when the next thing is said to it.
+  // The list, the labels and the bar all go by this. Kept in a file, so a
+  // shell started again knows them still. Session to when its turn ended, so
+  // the list can set the answers waiting in the order they came.
+  property var unread: ({})
+  // Session to when it was first seen at work.
   property var working: ({})
   // A turn shorter than this is not worth a notification.
   readonly property int worthTelling: 8000
+  // The helper has said which sessions there are: until then none is missed.
+  property bool knownRead: false
+  FileView {
+    id: unreadFile
+    path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy-setup/session-unread.json"
+    printErrors: false
+    onLoaded: {
+      try {
+        var kept = JSON.parse(text())
+        if (!kept || typeof kept !== "object") return
+        // What has ended since the shell started stands over what was kept.
+        var next = {}
+        for (var key in kept) if (Number(kept[key]) > 0) next[key] = Number(kept[key])
+        for (var fresh in root.unread) next[fresh] = root.unread[fresh]
+        root.unread = next
+      } catch (error) {}
+    }
+  }
+  // Every session the helper knows to be alive, with a window or without. A
+  // window closed on a session kept in tmux is gone from the windows at
+  // once, and the session is listed as in the background only at the next
+  // reading: by this it is not missed in between.
+  function knownSessions() {
+    var found = []
+    var open = root.known.open || {}
+    for (var key in open) if (open[key] && open[key].id) found.push({ id: String(open[key].id), address: "" })
+    var closed = root.known.closed || []
+    for (var i = 0; i < closed.length; i++) if (closed[i].id && (closed[i].alive || closed[i].asleep)) found.push({ id: String(closed[i].id), address: "" })
+    return found
+  }
+  function setUnread(next) {
+    if (JSON.stringify(next) === JSON.stringify(root.unread)) return
+    root.unread = next
+    unreadFile.setText(JSON.stringify(next) + "\n")
+    if (root.sessionsShown) root.takeSessions()
+  }
+  function markRead(session) {
+    if (!session) return
+    root.setUnread(Unread.without(root.unread, { id: String(session.id || ""), address: String(session.address || "") }))
+  }
+  // A window's session, by the window's address with 0x or without.
+  function markWindowRead(address) {
+    var plain = String(address || "").replace(/^0x/, "")
+    if (plain === "") return
+    root.markRead({ id: root.sessionOf(plain), address: plain })
+  }
+  function markFocusedRead() {
+    var toplevels = Hyprland.toplevels.values
+    for (var i = 0; i < toplevels.length; i++) {
+      if (toplevels[i].activated) { root.markWindowRead(String(toplevels[i].address || "")); return true }
+    }
+    return false
+  }
 
   // Whether the session in a window is at work or waiting. A session says so
   // with a mark in its window's title; one running in the background, shown
@@ -231,36 +286,27 @@ Item {
     }
   }
 
+  // Whether a session is the one looked at now: with the list up, the one
+  // chosen in it; otherwise the window in use. A turn that ends on it is
+  // read already (Unread.js).
+  function lookedAt(one) {
+    if (!root.sessionsShown) return !!one.focused
+    var chosen = sessionsLoader.item ? sessionsLoader.item.session : null
+    if (!chosen || chosen.closed) return false
+    return (!!one.id && String(chosen.id || "") === String(one.id)) || (!!one.address && String(chosen.address || "") === String(one.address))
+  }
   function watchSessions() {
-    var toplevels = Hyprland.toplevels.values
-    var now = Date.now()
-    var stillWorking = {}
-    var nextFinished = {}
-    var changed = false
-    for (var i = 0; i < toplevels.length; i++) {
-      var toplevel = toplevels[i]
-      var address = String(toplevel.address || "")
-      if (!address) continue
-      var title = String(toplevel.title || "")
-      var focused = !!toplevel.activated
-      if (root.busyAt(address, title)) {
-        stillWorking[address] = root.working[address] || now
-        if (root.finished[address]) changed = true
-        continue
-      }
-      var since = root.working[address]
-      if (since && root.idleAt(address, title) && !focused && now - since >= root.worthTelling) {
-        nextFinished[address] = now
-        changed = true
-        root.tell(address, root.names[address] || TitlesModel.clean(title), toplevel.workspace ? toplevel.workspace.id : 0)
-      } else if (root.finished[address] && !focused) {
-        nextFinished[address] = root.finished[address]
-      } else if (root.finished[address]) {
-        changed = true
-      }
+    var open = root.readSessions().filter(function(one) { return !one.closed })
+    var next = Unread.step(root.working, root.unread, open, Date.now(), root.lookedAt)
+    // A notification only for a window not being looked at, after a turn
+    // long enough to have been turned away from.
+    for (var i = 0; i < next.came.length; i++) {
+      var one = next.came[i].one
+      if (one.address && !one.focused && next.came[i].worked >= root.worthTelling) root.tell(one.address, one.title, one.workspace || 0)
     }
+    var stillWorking = next.working
     root.working = stillWorking
-    if (changed) root.finished = nextFinished
+    root.setUnread(root.knownRead ? Unread.prune(next.unread, open.concat(root.knownSessions())) : next.unread)
     // Several at work at once, and now the last of them has stopped: said
     // once, whichever window is looked at, so the round can be gone over.
     var atWork = Object.keys(stillWorking).length
@@ -342,7 +388,7 @@ Item {
       onStreamFinished: {
         try {
           var parsed = JSON.parse(text)
-          if (parsed && parsed.open && parsed.closed) root.known = parsed
+          if (parsed && parsed.open && parsed.closed) { root.known = parsed; root.knownRead = true }
         } catch (error) {}
         if (root.sessionsShown || root.showWhenRead) root.takeSessions()
         if (root.showWhenRead) { root.showWhenRead = false; root.sessionsShown = true }
@@ -455,8 +501,8 @@ Item {
         tmux: root.tmuxOf(address),
         workspace: workspace,
         busy: busy,
-        done: !!root.finished[address],
-        doneAt: Number(root.finished[address]) || 0,
+        done: Unread.atOf(root.unread, root.sessionOf(address), address) > 0,
+        doneAt: Unread.atOf(root.unread, root.sessionOf(address), address),
         hue: root.hueOf(root.slots[address]),
         focused: !!toplevel.activated
       })
@@ -485,7 +531,8 @@ Item {
           reply: String(past.reply || ""),
           stale: !!past.stale,
           busy: TitlesModel.isBusy(pane) || String(past.status || "") === "busy",
-          done: false,
+          done: Unread.atOf(root.unread, past.id, "") > 0,
+          doneAt: Unread.atOf(root.unread, past.id, ""),
           hue: 0,
           focused: false
         })
@@ -509,7 +556,8 @@ Item {
           reply: String(past.reply || ""),
           stale: !!past.stale,
           busy: false,
-          done: false,
+          done: Unread.atOf(root.unread, past.id, "") > 0,
+          doneAt: Unread.atOf(root.unread, past.id, ""),
           hue: 0,
           focused: false
         })
@@ -542,6 +590,8 @@ Item {
   onYieldingChanged: if (!yielding) yieldedAt = Date.now()
   function say(session, text) {
     if (session.closed || !text) return
+    // Answering it is having read it.
+    root.markRead(session)
     // One at rest is started again with it.
     if (session.asleep) {
       Quickshell.execDetached([root.helper, "wake", session.id, text])
@@ -583,14 +633,8 @@ Item {
 
   // Closes an open session's window. The session is saved as it goes, and
   // turns up among the closed ones.
-  // Its answer has been read in the list: no longer one to go and look at.
-  function looked(session) {
-    if (!session.address || !root.finished[session.address]) return
-    var next = Object.assign({}, root.finished)
-    delete next[session.address]
-    root.finished = next
-    root.takeSessions()
-  }
+  // Its answer was marked read in the list.
+  function looked(session) { root.markRead(session) }
 
   // Starts a session from the list. With something to ask, it runs in tmux
   // with no window and is asked that at once: it turns up in the list a few
@@ -807,6 +851,11 @@ Item {
     function show(): string { root.titlesShown = true; return "shown" }
     function hide(): string { root.titlesShown = false; return "hidden" }
     function refresh(): string { Hyprland.refreshToplevels(); return "ok" }
+    // Super + Shift + U: the answer in the focused window has been read.
+    function read(): string { return root.markFocusedRead() ? "read" : "none" }
+    // For trying it without the keyboard: a window's address; and what is unread.
+    function readWindow(address: string): string { root.markWindowRead(address); return "ok" }
+    function unreadState(): string { return JSON.stringify(root.unread) }
     function sessions(): string {
       if (root.sessionsShown) { root.sessionsShown = false; return "hidden" }
       // Shown at once from what was last read, which is seconds old at most,
@@ -853,6 +902,12 @@ Item {
       if (!root.sessionsShown || !sessionsLoader.item) return "hidden"
       sessionsLoader.item.take(text, send === "1")
       return "ok"
+    }
+    // What the list holds typed and not sent, and said and not yet answered,
+    // as JSON; with a session's key, that session's are dropped first.
+    function drafts(drop: string): string {
+      if (!sessionsLoader.item) return "{}"
+      return sessionsLoader.item.heldLines(drop)
     }
     function known(): string { return JSON.stringify(root.known) }
     function sessionsState(): string { return JSON.stringify(root.readSessions()) }

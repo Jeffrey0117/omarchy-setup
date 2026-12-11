@@ -5,8 +5,9 @@ import qs.Commons
 import qs.Commons as Commons
 
 // One window's label: a pill sitting on the middle of the window's bottom
-// edge, half over the gap below. Only to be looked at: it takes no clicks, so
-// nothing under it is out of reach.
+// edge, half over the gap below. To be looked at: it takes no clicks, so
+// nothing under it is out of reach. But for the badge of an answer not yet
+// read, which is the button that marks it read.
 PanelWindow {
   id: window
 
@@ -57,8 +58,10 @@ PanelWindow {
   readonly property int lift: Math.round(pillHeight / 2)
   readonly property int maxWidth: info ? Math.max(Style.space(60), Math.min(Style.space(340), info.width - insetRight * 2)) : Style.space(60)
   // A Claude Code session's state, in a badge at the label's right end: at
-  // work, or finished with an answer not yet read.
-  readonly property string badge: !info ? "" : info.busy ? "在跑" : info.done ? "完成" : ""
+  // work, or finished with an answer not yet read. The second is a button:
+  // clicked, the answer is read.
+  readonly property string badge: !info ? "" : info.busy ? "在跑" : info.done ? "未讀" : ""
+  readonly property bool unread: !!info && !info.busy && !!info.done
   readonly property int badgeRoom: badge !== "" ? Math.ceil(badgeMetrics.advanceWidth) + Style.space(12) + Style.space(6) : 0
   readonly property int pillWidth: Math.min(maxWidth, Math.ceil(metrics.advanceWidth) + badgeRoom + padX * 2)
 
@@ -78,7 +81,7 @@ PanelWindow {
   WlrLayershell.layer: WlrLayer.Top
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
   WlrLayershell.namespace: "window-titles"
-  mask: Region {}
+  mask: Region { item: window.unread ? badgeBox : null }
 
   TextMetrics {
     id: metrics
@@ -137,6 +140,7 @@ PanelWindow {
     Behavior on color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
 
     Rectangle {
+      id: badgeBox
       visible: window.badge !== ""
       anchors.right: parent.right
       anchors.rightMargin: Style.space(3)
@@ -144,7 +148,16 @@ PanelWindow {
       width: window.badgeRoom - Style.space(6)
       height: parent.height - Style.space(6)
       radius: height / 2
-      color: window.info && window.info.busy ? "#f0c64a" : "#5fd17a"
+      color: window.info && window.info.busy ? "#f0c64a" : badgeArea.containsMouse ? "#8ff0a4" : "#5fd17a"
+
+      MouseArea {
+        id: badgeArea
+        anchors.fill: parent
+        enabled: window.unread
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: if (window.service) window.service.markWindowRead(window.address)
+      }
       border.width: 1
       border.color: Util.alpha(Commons.Color.background, 0.9)
 
