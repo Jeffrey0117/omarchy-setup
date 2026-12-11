@@ -61,6 +61,7 @@ PanelWindow {
   signal renamed(var session, string name)
   // A new session is asked for: with what to ask it first, or with nothing.
   signal started(string text)
+  signal forked(var from, string name, string text)
   signal said(var session, string text)
   signal closeAsked(var session)
   // The chosen session's answer has been on show long enough to be read.
@@ -197,7 +198,7 @@ PanelWindow {
     // where the session itself turns up a few seconds on.
     if (starting || launching) {
       out.push({ draft: true, closed: false, kept: true, tmux: "", id: "draft", address: "", cwd: "",
-                 title: launching ? draftText : "新對話", named: false, where: launching ? "啟動中…" : "還沒開始",
+                 title: forkOf ? forkName : launching ? draftText : "新對話", named: false, where: launching ? "啟動中…" : "還沒開始",
                  last: launching ? draftText : "", reply: "", busy: launching, done: false, hue: 0, focused: false })
     }
     return out
@@ -225,9 +226,21 @@ PanelWindow {
   property string draftText: ""
   property int chosenBefore: 0
   property var keysBefore: null
+  // Ctrl + K, F: the new session is to begin with all of this one's
+  // conversation, and go its own way from there: { id, cwd, title }.
+  property var forkOf: null
+  readonly property string forkName: forkOf ? String(forkOf.title || "對話").slice(0, 76) + " ⑂" : ""
+  function fork() {
+    if (launching || !session || session.draft || !/^[0-9a-f-]{36}$/.test(String(session.id || "")) || !session.cwd) return
+    var from = { id: String(session.id), cwd: String(session.cwd), title: String(session.title || "") }
+    if (starting) undraft()
+    draft()
+    forkOf = from
+  }
   function draft() {
     if (launching) return
     if (starting) { undraft(); return }
+    forkOf = null
     naming = false
     sure = ""
     field.text = ""
@@ -238,11 +251,12 @@ PanelWindow {
   function undraft() {
     if (!starting) return
     starting = false
+    forkOf = null
     field.text = ""
     chosen = Math.min(chosenBefore, Math.max(0, shown.length - 1))
   }
   // Should the session never turn up, the row does not stay for ever.
-  Timer { id: launchTimeout; interval: 30000; onTriggered: { panel.launching = false; panel.keysBefore = null } }
+  Timer { id: launchTimeout; interval: 30000; onTriggered: { panel.launching = false; panel.keysBefore = null; panel.forkOf = null } }
   // The session Ctrl + X was pressed on while at work: once more closes it.
   property string sure: ""
   // What was said from here, by window: { text, reply, last, ran }, with the
@@ -277,6 +291,7 @@ PanelWindow {
         now = sentAt
         keysBefore = null
         launching = false
+        forkOf = null
         launchTimeout.stop()
         // Chosen in the row's place, unless another was gone to meanwhile.
         if (onDraft) Qt.callLater(function() {
@@ -796,8 +811,12 @@ PanelWindow {
       field.text = ""
       if (text === "") {
         // Nothing to ask: a window of its own.
+        var alone = forkOf
+        var aloneName = forkName
         starting = false
-        started("")
+        forkOf = null
+        if (alone) forked(alone, aloneName, "")
+        else started("")
         return
       }
       var before = {}
@@ -808,7 +827,8 @@ PanelWindow {
       starting = false
       launchTimeout.restart()
       sentNow.restart()
-      started(text)
+      if (forkOf) forked(forkOf, forkName, text)
+      else started(text)
     } else if (naming) {
       renamed(session, text)
       naming = false
@@ -1404,7 +1424,7 @@ PanelWindow {
             text: !panel.session ? ""
               : panel.session.closed ? "這個對話已經關閉。按 Enter 把它接回來。"
               : panel.session.reply ? panel.bodyHtml
-              : panel.session.draft ? (panel.launching ? "" : "新對話。在下面打第一句話，按 Enter 就在背景開始。")
+              : panel.session.draft ? (panel.launching ? "" : panel.forkOf ? "從「" + (panel.forkOf.title || "對話") + "」分出來的新對話：那邊聊過的它都記得，從這裡各走各的，原本那個不受影響。在下面打第一句話，按 Enter 就在背景開始。" : "新對話。在下面打第一句話，按 Enter 就在背景開始。")
               : panel.askedBelow !== "" || panel.session.busy ? ""
               : "還沒有回覆可以顯示。"
             color: panel.session && !panel.session.closed && panel.session.reply ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.5)
@@ -1543,7 +1563,7 @@ PanelWindow {
           anchors.verticalCenter: parent.verticalCenter
           visible: field.text === "" && field.preeditText === ""
           text: !panel.session ? ""
-            : panel.session.draft ? (panel.launching ? "啟動中，幾秒後就能接著說…" : "第一句要問什麼？　留空按 Enter 改開一個視窗")
+            : panel.session.draft ? (panel.launching ? "啟動中，幾秒後就能接著說…" : panel.forkOf ? "接著想聊什麼？　留空按 Enter 改開一個視窗" : "第一句要問什麼？　留空按 Enter 改開一個視窗")
             : panel.naming ? "給這個對話取個名字，留空就用回 Claude 取的"
             : panel.session.closed ? "Enter 把它接回來"
             : panel.session.kept && !panel.session.tmux && !panel.session.asleep ? "Enter 開一個視窗接回它"
@@ -1591,6 +1611,8 @@ PanelWindow {
               if (event.key === Qt.Key_R && panel.session && !panel.session.draft) {
                 panel.naming = true
                 field.text = panel.session.named ? panel.session.title : ""
+              } else if (event.key === Qt.Key_F) {
+                panel.fork()
               } else if (event.key === Qt.Key_X) {
                 panel.closeChosen()
               } else if (event.key === Qt.Key_H) {
@@ -1668,7 +1690,7 @@ PanelWindow {
       x: Style.space(20)
       y: parent.height - height - Style.space(12)
       text: panel.more
-        ? "R 改名　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回"
+        ? "R 改名　　F 分岔出新對話　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回"
         : "↑↓ 換對話　　Alt+↑↓ 捲回覆　　Tab 下個沒讀的　　Ctrl+R 已讀　　Shift+Tab 回剛剛那個　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
       color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
       font.family: Style.font.family

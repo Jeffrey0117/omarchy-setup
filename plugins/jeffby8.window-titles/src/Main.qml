@@ -646,6 +646,16 @@ Item {
     startedRead.count = 0
     startedRead.restart()
   }
+  // Starts a session that begins with all of another's conversation (Ctrl +
+  // K, F in the list), the other left as it is. As above: asked something,
+  // it runs with no window; with nothing to ask, in a window of its own.
+  function forkSession(from, name, text) {
+    if (!from || !from.id) return
+    if (!text) root.sessionsShown = false
+    Quickshell.execDetached([root.helper, "fork", from.id, from.cwd, name, text])
+    startedRead.count = 0
+    startedRead.restart()
+  }
   Timer {
     id: startedRead
     property int count: 0
@@ -791,6 +801,7 @@ Item {
       onPicked: function(session) { root.goToSession(session) }
       onRenamed: function(session, name) { root.rename(session, name) }
       onStarted: function(text) { root.startSession(text) }
+      onForked: function(from, name, text) { root.forkSession(from, name, text) }
       onCloseAsked: function(session) { root.closeSession(session) }
       onSaid: function(session, text) { root.say(session, text) }
       onSeen: function(session) { root.looked(session) }
