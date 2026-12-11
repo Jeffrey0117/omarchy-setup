@@ -437,7 +437,8 @@ PanelWindow {
   // A row is set out as one in a chat list: a face, the session's name, and
   // under it what it last said.
   readonly property int rowHeight: Style.font.body + Style.font.bodySmall + Style.space(30)
-  readonly property int listWidth: Style.space(300)
+  // Set to one side, the list is only the faces.
+  readonly property int listWidth: docked ? rowHeight + Style.space(4) : Style.space(300)
 
   // The face is a letter: the first of the name that is one.
   function initial(title) {
@@ -755,6 +756,16 @@ PanelWindow {
     settings = next
     settingsFile.setText(JSON.stringify(next, null, 2) + "\n")
   }
+  // Where the panel stands: in the middle, or on the left or right half of
+  // the screen with the desktop behind left in view, undimmed, and the list
+  // drawn in to its faces. "panelSide" in the same file (-1 left, 0 middle,
+  // 1 right); Ctrl + K then an arrow here.
+  readonly property int side: {
+    var v = settings.panelSide
+    return v === -1 || v === 1 ? v : 0
+  }
+  readonly property bool docked: side !== 0
+  onSideChanged: if (shownNow) Qt.callLater(place)
   function solid(step) { set("panelOpacity", Math.max(0.3, Math.min(1, backOpacity + step))) }
   function larger(step) { set("panelZoom", Math.max(0.8, Math.min(2.2, zoom + step))) }
 
@@ -851,7 +862,8 @@ PanelWindow {
 
   // The desktop is dimmed behind, which also hides the windows there
   // changing places for a moment when something is said.
-  color: shownNow ? Qt.rgba(0, 0, 0, 0.55) : "transparent"
+  // Not when the panel is set to one side: that is to see what is behind.
+  color: shownNow && !docked ? Qt.rgba(0, 0, 0, 0.55) : "transparent"
   anchors { top: true; bottom: true; left: true; right: true }
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
@@ -870,11 +882,14 @@ PanelWindow {
   Rectangle {
     id: card
     visible: panel.shownNow
-    anchors.centerIn: parent
+    // Drawn larger from the edge it stands at, so that edge stays put.
+    transformOrigin: panel.side < 0 ? Item.Left : panel.side > 0 ? Item.Right : Item.Center
+    x: panel.side < 0 ? Style.space(20) : panel.side > 0 ? parent.width - width - Style.space(20) : Math.round((parent.width - width) / 2)
+    y: Math.round((parent.height - height) / 2)
     // No wider than the list and a column that reads well: a line as long
-    // as a phone's, not the screen's.
+    // as a phone's, not the screen's. To one side, no more than half of it.
     scale: panel.zoom
-    width: Math.min((parent.width - Style.space(40)) / panel.zoom, panel.listWidth + panel.readingWidth + Style.space(64))
+    width: Math.min(((panel.docked ? parent.width / 2 : parent.width) - Style.space(40)) / panel.zoom, panel.listWidth + panel.readingWidth + Style.space(64))
     height: Math.min((parent.height - Style.space(56)) / panel.zoom, Style.space(700))
     color: Util.alpha(Commons.Color.background, panel.backOpacity)
     border.width: Math.max(1, Style.space(2))
@@ -913,7 +928,7 @@ PanelWindow {
       x: Style.space(12)
       y: heading.y + heading.height + Style.space(10)
       width: panel.listWidth
-      height: imLine.y - y - Style.space(8)
+      height: (panel.docked ? hint.y : imLine.y) - y - Style.space(8)
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       model: panel.shown
@@ -960,7 +975,7 @@ PanelWindow {
 
         Text {
           textFormat: Text.PlainText
-          visible: row.head !== ""
+          visible: row.head !== "" && !panel.docked
           x: Style.space(10)
           y: Style.space(9)
           text: row.head
@@ -1036,6 +1051,7 @@ PanelWindow {
 
         Text {
           id: stamp
+          visible: !panel.docked
           textFormat: Text.PlainText
           anchors.right: parent.right
           anchors.rightMargin: Style.space(12)
@@ -1049,6 +1065,7 @@ PanelWindow {
 
         Text {
           id: name
+          visible: !panel.docked
           textFormat: Text.PlainText
           x: face.x + face.width + Style.space(12)
           y: Math.round((parent.height - height - under.height - Style.space(4)) / 2)
@@ -1067,7 +1084,7 @@ PanelWindow {
         // marks one.
         Rectangle {
           id: unread
-          visible: row.answered
+          visible: row.answered && !panel.docked
           width: Style.space(8)
           height: width
           radius: width / 2
@@ -1079,6 +1096,7 @@ PanelWindow {
 
         Text {
           id: under
+          visible: !panel.docked
           textFormat: Text.PlainText
           x: name.x
           y: name.y + name.height + Style.space(4)
@@ -1104,8 +1122,9 @@ PanelWindow {
     // in view.
     Row {
       id: imLine
-      x: list.x + Style.space(8)
-      y: hint.y - height - Style.space(12)
+      // Under the list; with the list drawn in to its faces, at the head's end.
+      x: panel.docked ? parent.width - width - Style.space(20) : list.x + Style.space(8)
+      y: panel.docked ? Math.max(Style.space(4), Math.round(heading.y + heading.height / 2 - height / 2)) : hint.y - height - Style.space(12)
       spacing: Style.space(10)
       Rectangle {
         anchors.verticalCenter: parent.verticalCenter
@@ -1613,6 +1632,12 @@ PanelWindow {
                 field.text = panel.session.named ? panel.session.title : ""
               } else if (event.key === Qt.Key_F) {
                 panel.fork()
+              } else if (event.key === Qt.Key_Left) {
+                panel.set("panelSide", -1)
+              } else if (event.key === Qt.Key_Right) {
+                panel.set("panelSide", 1)
+              } else if (event.key === Qt.Key_Down) {
+                panel.set("panelSide", 0)
               } else if (event.key === Qt.Key_X) {
                 panel.closeChosen()
               } else if (event.key === Qt.Key_H) {
@@ -1684,17 +1709,29 @@ PanelWindow {
       }
     }
 
-    Text {
+    // The keys, one word group each, so that a card narrower than the whole
+    // line takes a second row and no key is cut in two or runs past the edge.
+    Flow {
       id: hint
-      textFormat: Text.PlainText
       x: Style.space(20)
       y: parent.height - height - Style.space(12)
-      text: panel.more
-        ? "R 改名　　F 分岔出新對話　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回"
+      width: parent.width - x * 2
+      spacing: Style.space(4)
+      readonly property string line: panel.more
+        ? "R 改名　　F 分岔出新對話　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　← → 靠左靠右看後面　　↓ 回中間　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回"
         : "↑↓ 換對話　　Alt+↑↓ 捲回覆　　Tab 下個沒讀的　　Ctrl+R 已讀　　Shift+Tab 回剛剛那個　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
-      color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
-      font.family: Style.font.family
-      font.pixelSize: Style.font.caption
+      Repeater {
+        model: hint.line.split("　　")
+        Text {
+          required property string modelData
+          textFormat: Text.PlainText
+          text: modelData
+          rightPadding: Style.space(20)
+          color: panel.more ? Commons.Color.foreground : Util.alpha(Commons.Color.foreground, 0.45)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+      }
     }
   }
 
