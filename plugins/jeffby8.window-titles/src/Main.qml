@@ -290,7 +290,7 @@ Item {
   // chosen in it; otherwise the window in use. A turn that ends on it is
   // read already (Unread.js).
   function lookedAt(one) {
-    if (!root.sessionsShown) return !!one.focused
+    if (!root.sessionsShown || (root.sessionsWindowed && !root.sessionsInUse)) return !!one.focused
     var chosen = sessionsLoader.item ? sessionsLoader.item.session : null
     if (!chosen || chosen.closed) return false
     return (!!one.id && String(chosen.id || "") === String(one.id)) || (!!one.address && String(chosen.address || "") === String(one.address))
@@ -405,6 +405,11 @@ Item {
   Timer { interval: 20000; running: true; repeat: true; onTriggered: root.readKnown() }
 
   property bool sessionsShown: false
+  // The list is a window of the workspace's own (Ctrl + K, Up, in it): it
+  // stays up while other windows are gone to, and is looked at only while
+  // it is the window in use.
+  readonly property bool sessionsWindowed: !!sessionsLoader.item && sessionsLoader.item.windowed
+  readonly property bool sessionsInUse: !!sessionsLoader.item && sessionsLoader.item.inUse
   property var sessionList: []
   // Read again and found the same, the list is left as it is: taken anew it
   // would have every row and the answer on show laid out again, every few
@@ -641,7 +646,7 @@ Item {
   // seconds on, once Claude Code has made its record. With nothing to ask,
   // a terminal window is opened on a new one.
   function startSession(text) {
-    if (!text) root.sessionsShown = false
+    if (!text && !root.sessionsWindowed) root.sessionsShown = false
     Quickshell.execDetached([root.helper, "new", text])
     startedRead.count = 0
     startedRead.restart()
@@ -651,7 +656,7 @@ Item {
   // it runs with no window; with nothing to ask, in a window of its own.
   function forkSession(from, name, text) {
     if (!from || !from.id) return
-    if (!text) root.sessionsShown = false
+    if (!text && !root.sessionsWindowed) root.sessionsShown = false
     Quickshell.execDetached([root.helper, "fork", from.id, from.cwd, name, text])
     startedRead.count = 0
     startedRead.restart()
@@ -709,7 +714,7 @@ Item {
   // terminal of its own.
   function goToSession(session) {
     if (session.closed || session.kept) {
-      root.sessionsShown = false
+      if (!root.sessionsWindowed) root.sessionsShown = false
       Quickshell.execDetached([root.helper, "resume", session.id, session.cwd, session.tmux || ""])
       return
     }
@@ -717,7 +722,7 @@ Item {
   }
 
   function goTo(address) {
-    root.sessionsShown = false
+    if (!root.sessionsWindowed) root.sessionsShown = false
     if (!/^(0x)?[0-9a-fA-F]+$/.test(address)) return
     var target = address.indexOf("0x") === 0 ? address : "0x" + address
     Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ window = 'address:" + target + "' })"])
@@ -836,7 +841,7 @@ Item {
       // Going to another workspace (Super + 1, 2 …) with the list up puts it
       // away: it was over the workspace left. Not when the list itself went
       // there and back, to say something to a session in a window there.
-      if ((name === "workspace" || name === "workspacev2") && root.sessionsShown
+      if ((name === "workspace" || name === "workspacev2") && root.sessionsShown && !root.sessionsWindowed
           && !root.yielding && Date.now() - root.yieldedAt > 800) {
         root.sessionsShown = false
       }
@@ -868,6 +873,11 @@ Item {
     function readWindow(address: string): string { root.markWindowRead(address); return "ok" }
     function unreadState(): string { return JSON.stringify(root.unread) }
     function sessions(): string {
+      // As a window somewhere else, it is gone to; in use, it is put away.
+      if (root.sessionsShown && root.sessionsWindowed && !root.sessionsInUse) {
+        Quickshell.execDetached(["bash", "-c", "address=$(hyprctl clients -j | jq -r 'first(.[] | select(.title == \"Claude 對話清單\") | .address) // empty'); [[ $address =~ ^0x[0-9a-f]+$ ]] && hyprctl dispatch \"hl.dsp.focus({ window = \\\"address:$address\\\" })\""])
+        return "focused"
+      }
       if (root.sessionsShown) { root.sessionsShown = false; return "hidden" }
       // Shown at once from what was last read, which is seconds old at most,
       // and read again behind it: the helper takes near a second. Only the

@@ -34,3 +34,27 @@ see what is on the screen behind it.
 
 The commit also carries the footer's keys set out to wrap (a Flow), which
 another session had left uncommitted in the same file.
+
+## Changed 2026-12-12
+
+Asked for after trying it: the list is not to be drawn in to its faces at an
+edge, and Ctrl + K then ↑ is to make it a window in the workspace.
+
+- At an edge the card is as large as in the middle, list and all; only where
+  it stands and the dimming differ.
+- `panelSide: 2` is the window: the card is moved (its `parent`) from the
+  panel over the desktop into a `FloatingWindow` titled `Claude 對話清單`,
+  which Hyprland sets out like any other. The panel then takes neither keys
+  nor clicks.
+- As a window the list stays up: going to a session, a change of workspace
+  and Escape leave it. Super + U goes to it when another window is in use and
+  puts it away when it is the one in use; closing the window puts it away.
+- An answer whose turn ends counts as looked at through the list only while
+  the list's window is the one in use.
+- The scroll arrows are let go: they are placed by screen position, which a
+  window does not give.
+
+Checked: a copy of the panel run for a few seconds on the desktop by a second
+quickshell, as a floating window that did not take the keyboard and then at
+the right edge, both captured and looked at; `qmllint` on Main and
+SessionsPanel; the tests.

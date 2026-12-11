@@ -34,7 +34,7 @@ PanelWindow {
   // up took near half a second on every opening. Each showing starts afresh.
   property bool shownNow: false
   Region { id: nowhere }
-  mask: shownNow ? null : nowhere
+  mask: shownNow && !windowed ? null : nowhere
   onShownNowChanged: {
     Qt.callLater(place)
     if (!shownNow) { keep(); return }
@@ -70,7 +70,8 @@ PanelWindow {
   // for the scroll arrows to stand there. A width of 0 lets them go.
   signal placed(int x, int y, int width, int height, color tint)
   function place() {
-    if (!shownNow) { placed(0, 0, 0, 0, tint); return }
+    // A window is put where the compositor will: the arrows keep to the panel.
+    if (!shownNow || windowed) { placed(0, 0, 0, 0, tint); return }
     // Both corners as drawn: the panel is scaled (zoom), so the view's own
     // width and height are not what it takes up on the desktop.
     var corner = view.mapToItem(null, 0, 0)
@@ -437,8 +438,7 @@ PanelWindow {
   // A row is set out as one in a chat list: a face, the session's name, and
   // under it what it last said.
   readonly property int rowHeight: Style.font.body + Style.font.bodySmall + Style.space(30)
-  // Set to one side, the list is only the faces.
-  readonly property int listWidth: docked ? rowHeight + Style.space(4) : Style.space(300)
+  readonly property int listWidth: Style.space(300)
 
   // The face is a letter: the first of the name that is one.
   function initial(title) {
@@ -756,16 +756,22 @@ PanelWindow {
     settings = next
     settingsFile.setText(JSON.stringify(next, null, 2) + "\n")
   }
-  // Where the panel stands: in the middle, or on the left or right half of
-  // the screen with the desktop behind left in view, undimmed, and the list
-  // drawn in to its faces. "panelSide" in the same file (-1 left, 0 middle,
-  // 1 right); Ctrl + K then an arrow here.
+  // Where the panel stands: in the middle; at the left or right edge of the
+  // screen, as large as in the middle, with the desktop behind left in view,
+  // undimmed; or as a window of its own in the workspace, set out among the
+  // others, which leaves the keyboard to whichever window is in use.
+  // "panelSide" in the same file (-1 left, 0 middle, 1 right, 2 a window);
+  // Ctrl + K then an arrow here.
   readonly property int side: {
     var v = settings.panelSide
     return v === -1 || v === 1 ? v : 0
   }
   readonly property bool docked: side !== 0
+  readonly property bool windowed: settings.panelSide === 2
+  // As a window: whether it is the one in use.
+  readonly property bool inUse: win.backingWindowVisible && card.Window.active
   onSideChanged: if (shownNow) Qt.callLater(place)
+  onWindowedChanged: { Qt.callLater(place); if (shownNow) Qt.callLater(function() { field.forceActiveFocus() }) }
   function solid(step) { set("panelOpacity", Math.max(0.3, Math.min(1, backOpacity + step))) }
   function larger(step) { set("panelZoom", Math.max(0.8, Math.min(2.2, zoom + step))) }
 
@@ -863,11 +869,11 @@ PanelWindow {
   // The desktop is dimmed behind, which also hides the windows there
   // changing places for a moment when something is said.
   // Not when the panel is set to one side: that is to see what is behind.
-  color: shownNow && !docked ? Qt.rgba(0, 0, 0, 0.55) : "transparent"
+  color: shownNow && !docked && !windowed ? Qt.rgba(0, 0, 0, 0.55) : "transparent"
   anchors { top: true; bottom: true; left: true; right: true }
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
-  WlrLayershell.keyboardFocus: !panel.shownNow || panel.yielding ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+  WlrLayershell.keyboardFocus: !panel.shownNow || panel.yielding || panel.windowed ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
   WlrLayershell.namespace: "window-titles-sessions"
 
   onYieldingChanged: if (!yielding) { field.text = ""; field.forceActiveFocus() }
@@ -875,24 +881,40 @@ PanelWindow {
   // A click anywhere off the card leaves.
   MouseArea {
     anchors.fill: parent
-    enabled: panel.shownNow
+    enabled: panel.shownNow && !panel.windowed
     onClicked: panel.dismissed()
   }
+
+  // The window the card is in when it is one of the workspace's own
+  // (Ctrl + K, Up): an ordinary window, which the compositor sets out with
+  // the rest. Closing it puts the list away.
+  FloatingWindow {
+    id: win
+    title: "Claude 對話清單"
+    implicitWidth: 1100
+    implicitHeight: 800
+    color: Commons.Color.background
+    onClosed: if (panel.shownNow && panel.windowed) panel.dismissed()
+  }
+  Binding { target: win; property: "visible"; value: panel.shownNow && panel.windowed }
 
   Rectangle {
     id: card
     visible: panel.shownNow
-    // Drawn larger from the edge it stands at, so that edge stays put.
-    transformOrigin: panel.side < 0 ? Item.Left : panel.side > 0 ? Item.Right : Item.Center
-    x: panel.side < 0 ? Style.space(20) : panel.side > 0 ? parent.width - width - Style.space(20) : Math.round((parent.width - width) / 2)
-    y: Math.round((parent.height - height) / 2)
+    // In the panel over the desktop, or in the window that is the workspace's.
+    parent: panel.windowed ? win.contentItem : panel.contentItem
+    // Drawn larger from the edge it stands at, so that edge stays put; a
+    // window is filled from its corner.
+    transformOrigin: panel.windowed ? Item.TopLeft : panel.side < 0 ? Item.Left : panel.side > 0 ? Item.Right : Item.Center
+    x: panel.windowed ? 0 : panel.side < 0 ? Style.space(20) : panel.side > 0 ? parent.width - width - Style.space(20) : Math.round((parent.width - width) / 2)
+    y: panel.windowed ? 0 : Math.round((parent.height - height) / 2)
     // No wider than the list and a column that reads well: a line as long
-    // as a phone's, not the screen's. To one side, no more than half of it.
+    // as a phone's, not the screen's. A window is filled.
     scale: panel.zoom
-    width: Math.min(((panel.docked ? parent.width / 2 : parent.width) - Style.space(40)) / panel.zoom, panel.listWidth + panel.readingWidth + Style.space(64))
-    height: Math.min((parent.height - Style.space(56)) / panel.zoom, Style.space(700))
-    color: Util.alpha(Commons.Color.background, panel.backOpacity)
-    border.width: Math.max(1, Style.space(2))
+    width: panel.windowed ? parent.width / panel.zoom : Math.min((parent.width - Style.space(40)) / panel.zoom, panel.listWidth + panel.readingWidth + Style.space(64))
+    height: panel.windowed ? parent.height / panel.zoom : Math.min((parent.height - Style.space(56)) / panel.zoom, Style.space(700))
+    color: Util.alpha(Commons.Color.background, panel.windowed ? 1 : panel.backOpacity)
+    border.width: panel.windowed ? 0 : Math.max(1, Style.space(2))
     border.color: Commons.Color.foreground
 
     MouseArea { anchors.fill: parent; onClicked: field.forceActiveFocus() }
@@ -928,7 +950,7 @@ PanelWindow {
       x: Style.space(12)
       y: heading.y + heading.height + Style.space(10)
       width: panel.listWidth
-      height: (panel.docked ? hint.y : imLine.y) - y - Style.space(8)
+      height: imLine.y - y - Style.space(8)
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       model: panel.shown
@@ -975,7 +997,7 @@ PanelWindow {
 
         Text {
           textFormat: Text.PlainText
-          visible: row.head !== "" && !panel.docked
+          visible: row.head !== ""
           x: Style.space(10)
           y: Style.space(9)
           text: row.head
@@ -1051,7 +1073,6 @@ PanelWindow {
 
         Text {
           id: stamp
-          visible: !panel.docked
           textFormat: Text.PlainText
           anchors.right: parent.right
           anchors.rightMargin: Style.space(12)
@@ -1065,7 +1086,6 @@ PanelWindow {
 
         Text {
           id: name
-          visible: !panel.docked
           textFormat: Text.PlainText
           x: face.x + face.width + Style.space(12)
           y: Math.round((parent.height - height - under.height - Style.space(4)) / 2)
@@ -1084,7 +1104,7 @@ PanelWindow {
         // marks one.
         Rectangle {
           id: unread
-          visible: row.answered && !panel.docked
+          visible: row.answered
           width: Style.space(8)
           height: width
           radius: width / 2
@@ -1096,7 +1116,6 @@ PanelWindow {
 
         Text {
           id: under
-          visible: !panel.docked
           textFormat: Text.PlainText
           x: name.x
           y: name.y + name.height + Style.space(4)
@@ -1122,9 +1141,8 @@ PanelWindow {
     // in view.
     Row {
       id: imLine
-      // Under the list; with the list drawn in to its faces, at the head's end.
-      x: panel.docked ? parent.width - width - Style.space(20) : list.x + Style.space(8)
-      y: panel.docked ? Math.max(Style.space(4), Math.round(heading.y + heading.height / 2 - height / 2)) : hint.y - height - Style.space(12)
+      x: list.x + Style.space(8)
+      y: hint.y - height - Style.space(12)
       spacing: Style.space(10)
       Rectangle {
         anchors.verticalCenter: parent.verticalCenter
@@ -1638,6 +1656,8 @@ PanelWindow {
                 panel.set("panelSide", 1)
               } else if (event.key === Qt.Key_Down) {
                 panel.set("panelSide", 0)
+              } else if (event.key === Qt.Key_Up) {
+                panel.set("panelSide", 2)
               } else if (event.key === Qt.Key_X) {
                 panel.closeChosen()
               } else if (event.key === Qt.Key_H) {
@@ -1651,7 +1671,8 @@ PanelWindow {
               if (panel.starting) panel.undraft()
               else if (panel.naming) { panel.naming = false; field.text = "" }
               else if (field.text !== "") { field.text = ""; panel.forget(panel.session) }
-              else panel.dismissed()
+              // A window stays: it is closed as any window is, or by Super + U.
+              else if (!panel.windowed) panel.dismissed()
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
               panel.enter()
             } else if (event.key === Qt.Key_Tab) {
@@ -1718,7 +1739,7 @@ PanelWindow {
       width: parent.width - x * 2
       spacing: Style.space(4)
       readonly property string line: panel.more
-        ? "R 改名　　F 分岔出新對話　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　← → 靠左靠右看後面　　↓ 回中間　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回"
+        ? "R 改名　　F 分岔出新對話　　X 關掉這個視窗　　S " + (panel.answersFirst ? "在跑的排上面" : "新回覆排上面") + "　　H " + (panel.withClosed ? "收起" : "顯示") + "已關閉的對話" + (panel.closedCount ? "（" + panel.closedCount + "）" : "") + "　　← → 靠左靠右看後面　　↑ 變成工作區的視窗　　↓ 回中間　　Ctrl+= Ctrl+- 放大縮小　　Ctrl+] Ctrl+[ 底色濃淡　　其他鍵返回"
         : "↑↓ 換對話　　Alt+↑↓ 捲回覆　　Tab 下個沒讀的　　Ctrl+R 已讀　　Shift+Tab 回剛剛那個　　Ctrl+N 新對話　　Ctrl+W 關掉　　Enter 回覆，沒打字就前往　　Ctrl+K 更多　　Esc 離開"
       Repeater {
         model: hint.line.split("　　")
