@@ -53,14 +53,24 @@ function toHtml(text, look) {
   var lines = String(text || "").replace(/\r/g, "").split("\n")
   var out = []
   // Lines set apart by this much, where what shows them cannot itself.
-  var lead = look.leading ? " style=\"line-height:" + look.leading + "%;\"" : ""
+  var leading = look.leading ? "line-height:" + look.leading + "%;" : ""
+  var lead = leading ? " style=\"" + leading + "\"" : ""
+  // How far apart the blocks stand, in pixels: none over each and this much
+  // under it, in place of the margins Qt gives, which are for a page and
+  // leave an answer that would fit in view running off it.
+  var gap = look.gap > 0 ? Math.round(look.gap) : 0
+  function apart(over, under) { return gap ? "margin-top:" + over + "px; margin-bottom:" + under + "px;" : "" }
+  function styled(style) { return style ? " style=\"" + style + "\"" : "" }
+  var block = styled((apart(0, gap) + " " + leading).trim())
   var paragraph = []
   // The lists open, innermost last: { tag, indent }.
   var lists = []
+  // A list inside another has nothing under it: the outer one has.
+  function listOpen(tag) { return "<" + tag + styled(lists.length > 1 ? apart(0, 0) : apart(0, gap)) + ">" }
 
   function endParagraph() {
     if (!paragraph.length) return
-    out.push("<p" + lead + ">" + paragraph.map(function(line) { return inline(line, look) }).join("<br>") + "</p>")
+    out.push("<p" + block + ">" + paragraph.map(function(line) { return inline(line, look) }).join("<br>") + "</p>")
     paragraph = []
   }
   function endLists(to) {
@@ -87,7 +97,7 @@ function toHtml(text, look) {
     if (heading) {
       endAll()
       var level = Math.min(heading[1].length + 2, 5)
-      out.push("<h" + level + " style=\"color:" + look.heading + ";\">" + inline(heading[2], look) + "</h" + level + ">")
+      out.push("<h" + level + " style=\"color:" + look.heading + ";" + (gap ? " " + apart(gap, Math.round(gap / 2)) : "") + "\">" + inline(heading[2], look) + "</h" + level + ">")
       continue
     }
 
@@ -121,7 +131,7 @@ function toHtml(text, look) {
         out.push("</li><li" + lead + ">")
       } else {
         lists.push({ tag: tag, indent: indent })
-        out.push("<" + tag + "><li" + lead + ">")
+        out.push(listOpen(tag) + "<li" + lead + ">")
       }
       out.push(inline(item[3], look))
       continue

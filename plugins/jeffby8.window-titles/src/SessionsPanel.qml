@@ -409,7 +409,8 @@ PanelWindow {
       heading: blend(tint, tint, 0),
       faint: blend(Commons.Color.background, Commons.Color.foreground, 0.14),
       mono: Style.font.family,
-      leading: 150
+      leading: 118,
+      gap: Math.round(readingSize * 0.5)
     })
   }
   readonly property string wordsColor: blend(Commons.Color.foreground, Commons.Color.background, 0.22)
@@ -1300,7 +1301,8 @@ PanelWindow {
         Column {
           id: words
           width: Math.min(view.width, panel.readingWidth)
-          spacing: Style.space(16)
+          // The blocks of an answer bring their own room under them.
+          spacing: Style.space(8)
           transform: Translate { id: wordsRise }
           ParallelAnimation {
             id: arrived
