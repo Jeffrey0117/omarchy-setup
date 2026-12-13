@@ -23,9 +23,15 @@
     },
     {
       "id": "far",
-      "what": "Start, list, read and talk to Claude Code sessions on my other machines over ssh: each is a session kept in tmux there with no window. `far` alone lists every machine's sessions.",
+      "what": "Claude Code sessions on every one of my machines, from this one, over ssh: start one on a named machine or the one with the most room, in a project, list them all with each machine's memory, load, temperature and account, read and answer them, keep a queue and run it, a report of what was sent and answered, and notifications when one is done or waiting.",
       "how": "cli",
-      "cli": "far <machine> <task>"
+      "cli": "far [-w] [-C <project>] <machine|auto> <task>"
+    },
+    {
+      "id": "enlist",
+      "what": "Make a machine fresh from the Omarchy installer one of mine: GitHub, the three repos, Claude Code settings and memory, Tailscale with SSH, and sessions startable from the other machines. --worker for one nobody sits at.",
+      "how": "cli",
+      "cli": "bash enlist.sh [--worker] [--check]"
     }
   ]
 }
