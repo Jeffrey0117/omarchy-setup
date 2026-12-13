@@ -15,6 +15,8 @@
 #   far <machine> say <name> <text>   say the next thing to it
 #   far <machine> end <name>          end it
 #   far <machine> attach <name>       sit in it, in this terminal
+#   far phone [on|off]                whether sessions started from now on, on every machine, can be
+#                                     seen and answered from the phone (Claude Code's Remote Control)
 #   far fleet                         JSON: the sessions on the other machines, for the sessions list
 #                                     (Super + U), which lists them under this machine's own
 #   far queue add [-C <project>] <task>   keep a task for later
@@ -33,6 +35,8 @@
 # and Claude Code signed in. docs/superpowers/specs/2026-12-13-far-a-fleet-of-sessions.md
 
 set -uo pipefail
+# The marks in a session's title are read as characters: over ssh the locale may be none.
+[[ ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} == *[Uu][Tt][Ff]* ]] || export LC_ALL=C.UTF-8
 
 MACHINES="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-setup/far-machines"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-setup/far"
@@ -421,6 +425,31 @@ fleet() {
   cat "$FLEET"
 }
 
+# Whether the sessions started on each machine are ones the phone sees:
+# bin/ct turns Claude Code's Remote Control on for a session when
+# ~/.config/omarchy-setup/far-phone is there, and names it by the file's
+# first line, which is the name the machine has here.
+phone() {
+  local machine file='$HOME/.config/omarchy-setup/far-phone' name
+  machines >/dev/null || die "no machines listed in $MACHINES"
+  while read -r machine; do
+    name=$machine
+    # This machine's own name: ~/.config/omarchy-setup/far-name, else its hostname.
+    [[ $machine != here ]] || name=$(head -n 1 "${MACHINES%/*}/far-name" 2>/dev/null | grep -E "$SAFE" || hostname | cut -c1-24)
+    case ${1:-} in
+      on) reach "$machine" "mkdir -p \"\$HOME/.config/omarchy-setup\" && echo $name >\"$file\"" </dev/null 2>/dev/null ;;
+      off) reach "$machine" "rm -f \"$file\"" </dev/null 2>/dev/null ;;
+      "") ;;
+      *) die "far phone [on|off]" ;;
+    esac
+    case $(reach "$machine" "[ -e \"$file\" ] && echo on || echo off" </dev/null 2>/dev/null) in
+      on) printf '%s  手機看得到（從現在起新開的 session）\n' "$machine" ;;
+      off) printf '%s  手機看不到\n' "$machine" ;;
+      *) printf '%s  連不上\n' "$machine" ;;
+    esac
+  done < <(machines)
+}
+
 wait_answer=0
 project=""
 while [[ ${1:-} == -* ]]; do
@@ -438,6 +467,7 @@ case ${1:-} in
   report) shift; report "$@"; exit ;;
   watch) shift; watch "$@"; exit ;;
   fleet) fleet; exit ;;
+  phone) shift; phone "$@"; exit ;;
 esac
 
 machine=$1

@@ -14,6 +14,8 @@
 # on the way to tmux, runs Claude Code the ordinary way.
 #
 #   CT_PLAIN=1 claude    the ordinary way, this once
+#   far phone on         every session started from then on can be seen and
+#                        answered from the phone (Claude app, claude.ai/code)
 #   CT_DETACHED=1 ct ... started with no terminal and not attached to: the
 #                        sessions list starts one so, to be said things to
 #                        from there. Prints the tmux session's name.
@@ -58,6 +60,18 @@ keep=()
 for variable in CLAUDE_CONFIG_DIR OMARCHY_AGENT_CLAUDE_HOME; do
   [[ -v $variable ]] && keep+=(-e "$variable=${!variable}")
 done
+
+# With ~/.config/omarchy-setup/far-phone there (`far phone on`), the session
+# is one the phone can see and answer: Claude Code's own Remote Control,
+# shown in the Claude app and at claude.ai/code under this machine's name
+# (the file's first line, else the hostname). Last among the arguments: put
+# ahead of the task it would take the task for the session's name.
+phone="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-setup/far-phone"
+if [[ -e $phone && " $* " != *" --remote-control "* && " $* " != *" --rc "* ]]; then
+  prefix=$(head -n 1 "$phone" 2>/dev/null)
+  [[ $prefix =~ ^[A-Za-z0-9_.-]+$ ]] && keep+=(-e "CLAUDE_REMOTE_CONTROL_SESSION_NAME_PREFIX=$prefix")
+  set -- "$@" --remote-control
+fi
 
 runner=(omarchy-agent-account-exec claude)
 command -v omarchy-agent-account-exec >/dev/null || runner=("$(type -aP claude | grep -vF /omarchy/agent-accounts/bin/ | head -n 1)")
