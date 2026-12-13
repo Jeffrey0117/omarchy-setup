@@ -530,10 +530,13 @@ Item {
           address: "",
           tmux: String(past.tmux || ""),
           id: past.id,
-          cwd: String(past.cwd || ""),
+          // One on another machine (bin/far) is said so, ahead of its
+          // folder there; it has no folder here to branch off in.
+          machine: String(past.machine || ""),
+          cwd: past.machine ? "" : String(past.cwd || ""),
           title: past.name || past.title,
           named: !!past.name,
-          where: folder + "  ·  沒有視窗，在背景",
+          where: past.machine ? past.machine + "  ·  " + String(past.cwd || "").replace(/^\/home\/[^\/]+/, "~") : folder + "  ·  沒有視窗，在背景",
           last: String(past.last || ""),
           reply: String(past.reply || ""),
           stale: !!past.stale,

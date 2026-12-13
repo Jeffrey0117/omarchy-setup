@@ -23,7 +23,7 @@ makes every machine a place a session can run, from whichever machine he is sitt
 | # | Goal | Here |
 |---|---|---|
 | 1 | Send a task to another machine | done before this spec |
-| 2 | One sessions list (Super + U) over every machine | **not here**: another session is changing those files today; to follow |
+| 2 | One sessions list (Super + U) over every machine | `far fleet`, read by `helper/sessions list`: see "One list" below |
 | 3 | From the phone | **not here**: see "Phone" below |
 | 4 | The machine is chosen for you | `far auto <task>` |
 | 5 | Accounts: which machine is on which, and how used | shown by `far`; switching stays Omarchy's |
@@ -46,6 +46,29 @@ makes every machine a place a session can run, from whichever machine he is sitt
     far queue run [--bg]              sends each to a machine with room, waits for all, writes the report
     far report [hours]                what was sent in the last hours (24) and what each answered
     far watch [install|remove]        one look over the machines; install runs it every minute
+
+## One list
+
+The sessions list shows the other machines' sessions under this machine's own that have no window.
+
+- `bin/far-kept` is handed to bash on each machine over ssh (nothing of this repo is needed there) and
+  prints its tmux-kept sessions as JSON: id, tmux name, pane title, status, folder, title, what was last
+  asked, what was last answered. `far fleet` runs it on every machine at once and keeps the result in
+  `~/.local/state/omarchy-setup/far/fleet.json`. Measured: 0.3 s for two machines, over one ssh
+  connection per machine that is kept open for two minutes (ControlMaster).
+- `helper/sessions list` adds what that file holds to `closed`, as alive, each with `machine` and a tmux
+  name of the form `<name>@<machine>`. It starts `far fleet` behind itself when the file is more than
+  3 s old, and leaves the file out when it is more than 90 s old. The list is read every 1 to 3 s while
+  it is up, so the other machines are a few seconds behind.
+- `send`, `live`, `end` and `resume` take such a name and go through `far`: say, the screen, end, and a
+  terminal window here attached over ssh. So the panel's own code is the same for both; only the line
+  under the name differs (the machine, then the folder there).
+- `sessions new` with a text beginning `@<machine>` or `@auto` starts it with `far`.
+- Not there: forking one on another machine (its conversation is not on this disk), and putting one to
+  rest.
+
+Tested through the helper, not by hand in the panel: started on p645 with `@p645`, answered `5`, said
+something more, answered `15`, attached over ssh, ended, gone from the list.
 
 ## Choosing a machine
 

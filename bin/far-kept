@@ -1,0 +1,55 @@
+#!/bin/bash
+
+# The Claude Code sessions kept in tmux on this machine, as JSON: what `far
+# fleet` runs on each machine over ssh, so the sessions list (Super + U) of
+# another can show them. Needs nothing of this repo on the machine it runs
+# on: it is handed to bash there.
+#
+#   [ { id, tmux, pane, status, cwd, title, last, reply, stale } ]
+#
+# last is what was last asked, reply what was last answered in words, stale
+# whether that answer is to something asked before.
+
+CLAUDE_DIR="$HOME/.claude"
+tm() { tmux -u -L claude "$@" 2>/dev/null; }
+up() { awk '/^PPid:/ { print $2 }' "/proc/$1/status" 2>/dev/null; }
+
+panes=$(tm list-panes -a -F '#{pane_pid} #{session_name}')
+[[ -n $panes ]] || { echo '[]'; exit 0; }
+
+for file in "$CLAUDE_DIR"/sessions/*.json; do
+  [[ -e $file ]] || continue
+  pid=$(basename "$file" .json)
+  [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
+  parent=$pid; kept=""
+  for _ in 1 2 3 4; do
+    kept=$(awk -v pid="$parent" '$1 == pid { print $2; exit }' <<<"$panes")
+    [[ -z $kept ]] || break
+    parent=$(up "$parent")
+    [[ -n $parent && $parent -gt 1 ]] || break
+  done
+  [[ $kept =~ ^[A-Za-z0-9_.-]+$ ]] || continue
+  id=$(jq -r '.sessionId // empty' "$file" 2>/dev/null)
+  [[ $id =~ ^[0-9a-f-]{36}$ ]] || continue
+  status=$(jq -r '.status // ""' "$file" 2>/dev/null)
+  cwd=$(jq -r '.cwd // ""' "$file" 2>/dev/null)
+  pane=$(tm display-message -p -t "=$kept:" '#{pane_title}')
+  record=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null)
+  asked='{}'; answered='{}'; title=""
+  if [[ -n $record ]]; then
+    asked=$(tac "$record" | grep -a '"type":"user"' | grep -a -v -m 8 '"tool_use_id"' \
+      | jq -cs '[ .[] | select(.type == "user" and (.isMeta | not) and (.isSidechain | not) and (.isCompactSummary | not))
+                  | { at: (.timestamp // ""), text: (.message.content | if type == "string" then . else ([ .[]? | select(.type == "text") | .text ] | join("\n")) end) }
+                  | select(.text != "" and (.text | startswith("<") | not)) ] | first // {}' 2>/dev/null | head -n 1)
+    [[ -n $asked ]] || asked='{}'
+    answered=$(tac "$record" | grep -a -m 15 '"type":"assistant"' \
+      | jq -cs '[ .[] | { at: (.timestamp // ""), text: ([ .message.content[]? | select(.type == "text") | .text ] | join("\n")) } | select(.text != "") ] | first // {}' 2>/dev/null | head -n 1)
+    [[ -n $answered ]] || answered='{}'
+    title=$(tac "$record" | grep -a -m 1 '"type":"ai-title"' | jq -r '.aiTitle // empty' 2>/dev/null)
+  fi
+  jq -nc --arg id "$id" --arg tmux "$kept" --arg pane "$pane" --arg status "$status" --arg cwd "$cwd" --arg title "${title:0:80}" \
+    --argjson asked "$asked" --argjson answered "$answered" '
+    { id: $id, tmux: $tmux, pane: $pane, status: $status, cwd: $cwd, title: $title,
+      last: (($asked.text // "")[0:600]), reply: (($answered.text // "")[0:4000]),
+      stale: (($asked.at // "") != "" and ($answered.at // "") != "" and $asked.at > $answered.at) }'
+done | jq -sc '.'

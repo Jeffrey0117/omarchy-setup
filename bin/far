@@ -14,6 +14,9 @@
 #   far <machine> screen <name>       its screen as it is
 #   far <machine> say <name> <text>   say the next thing to it
 #   far <machine> end <name>          end it
+#   far <machine> attach <name>       sit in it, in this terminal
+#   far fleet                         JSON: the sessions on the other machines, for the sessions list
+#                                     (Super + U), which lists them under this machine's own
 #   far queue add [-C <project>] <task>   keep a task for later
 #   far queue                         the tasks kept
 #   far queue clear                   forget them
@@ -48,8 +51,11 @@ die() { echo "far: $*" >&2; exit 1; }
 reach() {
   local machine=$1
   shift
-  if [[ $machine == here ]]; then bash -c "$*"; else ssh -o BatchMode=yes -o ConnectTimeout=8 "$machine" "$@"; fi
+  if [[ $machine == here ]]; then bash -c "$*"; else ssh "${SSH[@]}" "$machine" "$@"; fi
 }
+# One connection to a machine is kept and shared for two minutes: the
+# sessions list asks every few seconds while it is up.
+SSH=(-o BatchMode=yes -o ConnectTimeout=8 -o ControlMaster=auto -o ControlPersist=120 -o "ControlPath=${XDG_RUNTIME_DIR:-/tmp}/far-%C")
 
 machines() { [[ -s $MACHINES ]] && grep -E "$SAFE" "$MACHINES"; }
 
@@ -395,6 +401,26 @@ watch() {
   rm -f "$tmp"
 }
 
+# The sessions kept in tmux on every other machine, as JSON, each with its
+# machine: what the sessions list (Super + U) reads, from the file this
+# keeps. One look at a time; a machine not reached has none.
+FLEET="$STATE/fleet.json"
+fleet() {
+  local machine tmp kept
+  kept="$(dirname "$(readlink -f "$0")")/far-kept"
+  exec 9>"$STATE/fleet.lock"
+  flock -n 9 || { cat "$FLEET" 2>/dev/null || echo '[]'; return; }
+  tmp=$(mktemp -d)
+  while read -r machine; do
+    [[ $machine != here ]] || continue
+    ( reach "$machine" bash -s <"$kept" 2>/dev/null | jq -c --arg machine "$machine" 'map(. + { machine: $machine })' >"$tmp/$machine" 2>/dev/null || rm -f "$tmp/$machine" ) &
+  done < <(machines)
+  wait
+  cat "$tmp"/* 2>/dev/null | jq -sc 'add // []' >"$FLEET.new" && mv -f "$FLEET.new" "$FLEET"
+  rm -rf "$tmp"
+  cat "$FLEET"
+}
+
 wait_answer=0
 project=""
 while [[ ${1:-} == -* ]]; do
@@ -411,6 +437,7 @@ case ${1:-} in
   queue) shift; queue "$@"; exit ;;
   report) shift; report "$@"; exit ;;
   watch) shift; watch "$@"; exit ;;
+  fleet) fleet; exit ;;
 esac
 
 machine=$1
@@ -419,12 +446,17 @@ shift
 [[ $# -gt 0 ]] || die "say what to do there: far $machine <task>"
 
 case $1 in
-  read | screen | end)
+  read | screen | end | live | attach)
     [[ ${2:-} =~ $SAFE ]] || die "which session? far $machine $1 <name>"
     case $1 in
       read) answer "$machine" "$2" ;;
       screen) reach "$machine" bash -s -- "$2" <<<"$SCREEN" ;;
       end) reach "$machine" "tmux -L claude kill-session -t '=$2'" && echo "結束了 $machine 上的 $2" ;;
+      # Its width, then its screen with what has scrolled off the top.
+      live) reach "$machine" "tmux -u -L claude display-message -p -t '=$2:' '#{pane_width}' && tmux -u -L claude capture-pane -p -S -300 -t '=$2:'" 2>/dev/null ;;
+      attach)
+        if [[ $machine == here ]]; then exec tmux -u -L claude attach -t "=$2"; fi
+        exec ssh -t "$machine" "tmux -u -L claude attach -t '=$2'" ;;
     esac
     ;;
   say)

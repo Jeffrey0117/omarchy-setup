@@ -24,6 +24,11 @@
 #   sessions close <address>    Close a window: at once, unless it holds a session kept in tmux,
 #                               when the plugin asks first whether the session is to end
 #
+# A session on another of my machines (bin/far) is listed with this machine's
+# own that have no window, its tmux name followed by @ and the machine:
+# said things to, read, opened in a window and ended the same way, over ssh.
+# `sessions new` with a text that begins @<machine> or @auto starts it there.
+#
 # A session started with `ct` runs in tmux, on a server of its own: closing
 # its window leaves it running (it is listed among the closed ones, marked
 # alive), it is said things to through tmux with no window taking the
@@ -44,6 +49,10 @@ MOST=25
 
 tm() { tmux -L claude "$@" 2>/dev/null; }
 SAFE='^[A-Za-z0-9_.-]+$'
+# One on another machine: <tmux name>@<machine>, reached through far.
+REMOTE='^([A-Za-z0-9_.-]+)@([A-Za-z0-9_-]+)$'
+FAR="$(dirname "$(readlink -f "$0")")/../../../bin/far"
+FLEET="$STATE_DIR/far/fleet.json"
 # A process's parent. From status, not stat: a name with a space in it, such
 # as "tmux: client", shifts the fields of stat.
 up() { awk '/^PPid:/ { print $2 }' "/proc/$1/status" 2>/dev/null || true; }
@@ -149,6 +158,10 @@ case "${1:-list}" in
     kept=${4:-}
     [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1
     [[ -d $cwd ]] || cwd=$HOME
+    # One on another machine: a window here, sitting in it over ssh.
+    if [[ $kept =~ $REMOTE ]]; then
+      exec setsid -f omarchy-launch-terminal --dir="$HOME" -- "$FAR" "${BASH_REMATCH[2]}" attach "${BASH_REMATCH[1]}"
+    fi
     # One still running in tmux only wants a window.
     if [[ $kept =~ $SAFE ]] && tm has-session -t "=$kept"; then
       exec setsid -f omarchy-launch-terminal --dir="$cwd" -- tmux -L claude attach -t "=$kept"
@@ -183,6 +196,11 @@ case "${1:-list}" in
     text=${3:-}
     kept=${4:-}
     [[ -n $text ]] || exit 1
+    if [[ $kept =~ $REMOTE ]]; then
+      "$FAR" "${BASH_REMATCH[2]}" say "${BASH_REMATCH[1]}" "$text" >/dev/null
+      setsid -f "$FAR" fleet >/dev/null 2>&1 || true
+      exit 0
+    fi
     # One in tmux is handed the text there: nothing takes the keyboard, and
     # the clipboard is left alone.
     if [[ $kept =~ $SAFE ]]; then
@@ -239,6 +257,18 @@ case "${1:-list}" in
     cd "$HOME"
     if [[ -z $text ]]; then
       exec setsid -f omarchy-launch-terminal --dir="$HOME" -- bash -ic "claude; exec bash"
+    fi
+    # @p645 <task>, or @auto <task> for the machine with the most room: it
+    # is started there, and listed here with the rest of that machine's.
+    if [[ $text =~ ^@([A-Za-z0-9_-]+)[[:space:]]+(.+)$ ]] && { [[ ${BASH_REMATCH[1]} == auto ]] || grep -qxF "${BASH_REMATCH[1]}" "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-setup/far-machines" 2>/dev/null; }; then
+      machine=${BASH_REMATCH[1]}
+      task=${BASH_REMATCH[2]}
+      if "$FAR" "$machine" "$task" >/dev/null 2>&1; then
+        "$FAR" fleet >/dev/null 2>&1 || true
+      else
+        notify-send -a far "沒辦法在 $machine 上開 session" "$task" 2>/dev/null || true
+      fi
+      exit 0
     fi
     kept=$(CT_DETACHED=1 "$ct" "$text" | tail -n 1)
     see_started "$kept"
@@ -357,6 +387,11 @@ case "${1:-list}" in
 
   end)
     kept=${2:-}
+    if [[ $kept =~ $REMOTE ]]; then
+      "$FAR" "${BASH_REMATCH[2]}" end "${BASH_REMATCH[1]}" >/dev/null || true
+      "$FAR" fleet >/dev/null 2>&1 || true
+      exit 0
+    fi
     [[ $kept =~ $SAFE ]] || exit 1
     tm kill-session -t "=$kept"
     ;;
@@ -393,6 +428,10 @@ case "${1:-list}" in
     # only in the session's record once it is whole; while it is being
     # written it is only here.
     kept=${2:-}
+    if [[ $kept =~ $REMOTE ]]; then
+      "$FAR" "${BASH_REMATCH[2]}" live "${BASH_REMATCH[1]}" || true
+      exit 0
+    fi
     [[ $kept =~ $SAFE ]] || exit 0
     tm display-message -p -t "=$kept:" '#{pane_width}' || exit 0
     tm capture-pane -p -S -300 -t "=$kept:" || true
@@ -585,13 +624,23 @@ case "${1:-list}" in
       done <<<"$recent" | head -n "$MOST" | jq -sc '.'
     )
 
+    # The sessions on my other machines, as far last saw them: looked at
+    # again, behind this, when that was more than a few seconds ago, and
+    # left out when it was so long ago that they may be gone.
+    fleet='[]'
+    if [[ -x $FAR && -s ${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-setup/far-machines ]]; then
+      seen=$(stat -c %Y "$FLEET" 2>/dev/null || echo 0)
+      if (( now - seen < 90 )) && jq -e 'type == "array"' "$FLEET" >/dev/null 2>&1; then fleet=$(cat "$FLEET"); fi
+      (( now - seen < 3 )) || setsid -f "$FAR" fleet >/dev/null 2>&1 || true
+    fi
+
     # Nor does one in tmux show in its title that it is at work: there the
     # mark stays the idle one. So it too is asked through its record.
     # A window on a background session has no title of its own, the terminal
     # saying only "foot", so the session's own title names it until one is
     # given by hand; and no mark in it to say whether the session is at work,
     # so `record` is the file Claude Code keeps that in.
-    jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" --argjson live "$live" --argjson now "$now" --arg dir "$CLAUDE_DIR" '
+    jq -nc --argjson open "$open" --argjson closed "$closed" --argjson names "$(names)" --argjson live "$live" --argjson now "$now" --arg dir "$CLAUDE_DIR" --argjson fleet "$fleet" '
       {
         open: ($open | with_entries(select(.key | startswith("0x"))) | with_entries(.value as $session | ($live | map(select(.id == $session.id)) | first) as $running
           | .value = { id: $session.id, last: $session.last, reply: ($session.reply // ""), stale: ($session.stale // false), tmux: ($session.tmux // ""),
@@ -603,6 +652,9 @@ case "${1:-list}" in
                    | { id: $session.id, alive: true, tmux: $session.tmux, pane: $session.pane, status: ($running.status // ""), last: $session.last, reply: $session.reply, stale: ($session.stale // false),
                        title: (if $session.title != "" then $session.title elif $session.last != "" then $session.last[0:80] else "Claude Code" end),
                        cwd: ($running.cwd // ""), ago: 0, name: ($names[$session.id] // "") } ]
+                 + [ $fleet[] | { id, alive: true, machine, tmux: (.tmux + "@" + .machine), pane, status, last, reply, stale,
+                                  title: (if .title != "" then .title elif .last != "" then .last[0:80] else "Claude Code" end),
+                                  cwd, ago: 0, name: ($names[.id] // "") } ]
                  + ($closed | map(. + { name: ($names[.id] // "") })))
       }'
     ;;
