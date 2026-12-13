@@ -23,7 +23,7 @@
     },
     {
       "id": "far",
-      "what": "Claude Code sessions on every one of my machines, from this one, over ssh: start one on a named machine or the one with the most room, in a project, list them all with each machine's memory, load, temperature and account, read and answer them, keep a queue and run it, a report of what was sent and answered, and notifications when one is done or waiting.",
+      "what": "Claude Code sessions on every one of my machines, from this one, over ssh: start one on a named machine or the one with the most room, in a project, list them all with each machine's memory, load, temperature and account, read and answer them, keep a queue and run it, a report of what was sent and answered, and notifications when one is done or waiting. The sessions list (Super + U) shows them all; far phone on puts new sessions on the phone.",
       "how": "cli",
       "cli": "far [-w] [-C <project>] <machine|auto> <task>"
     },

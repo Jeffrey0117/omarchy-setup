@@ -12,7 +12,10 @@
 #   sessions end <tmux>         End a session kept in tmux that has no window
 #   sessions new [text]         Start a session: asked the text at once, in tmux with no window;
 #                               with no text, in a terminal window of its own
-#   sessions reap               When memory is short, put to rest the session longest left alone:
+#   sessions reap               Each minute. The sessions kept in tmux are written down, and the
+#                               ones that went with the last boot are put to rest, to be started
+#                               again by saying something to them. Then:
+#                               When memory is short, put to rest the session longest left alone:
 #                               one kept in tmux with no window, idle, with nothing running under it
 #   sessions wake <id> <text>   Start a session put to rest again, with no window, and say that to it
 #   sessions forget <id>        Let a session put to rest go: it is closed like any other
@@ -275,6 +278,44 @@ case "${1:-list}" in
     ;;
 
   reap)
+    # Every minute, from the shell. First, so that turning the machine off
+    # loses no session: the ones kept in tmux now are written down with the
+    # id of this boot, and the ones written down under another boot, which
+    # went with it, are put to rest. They stay in the list as they were, and
+    # saying something to one starts it again where it was.
+    mkdir -p "$STATE_DIR"
+    boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
+    was=$(jq -c 'select(type == "object")' "$STATE_DIR/kept-alive.json" 2>/dev/null || true)
+    [[ -n $was ]] || was='{}'
+    panes=$(tm list-panes -a -F '#{pane_pid} #{session_name}' || true)
+    alive=$(
+      for file in "$CLAUDE_DIR"/sessions/*.json; do
+        [[ -e $file ]] || continue
+        pid=$(basename "$file" .json)
+        [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
+        parent=$pid; kept=""
+        for _ in 1 2 3 4; do
+          kept=$(awk -v pid="$parent" '$1 == pid { print $2; exit }' <<<"$panes")
+          [[ -z $kept ]] || break
+          parent=$(up "$parent")
+          [[ -n $parent && $parent -gt 1 ]] || break
+        done
+        [[ -n $kept ]] || continue
+        jq -c 'select((.sessionId // "") | test("^[0-9a-f-]{36}$")) | { (.sessionId): { cwd: (.cwd // "") } }' "$file" 2>/dev/null || true
+      done | jq -sc 'add // {}'
+    )
+    if [[ -n $boot && $(jq -r '.boot // ""' <<<"$was") != "" && $(jq -r '.boot // ""' <<<"$was") != "$boot" ]]; then
+      lost=$(jq -c --argjson alive "$alive" '(.sessions // {}) | with_entries(select(.key as $id | $alive | has($id) | not))' <<<"$was")
+      # Only one that has said something has anything to come back to.
+      for id in $(jq -r 'keys[]' <<<"$lost"); do
+        [[ -n $(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null) ]] || lost=$(jq -c --arg id "$id" 'del(.[$id])' <<<"$lost")
+      done
+      if [[ $lost != '{}' ]]; then
+        asleep | jq --argjson lost "$lost" '. + $lost' >"$ASLEEP.new" && mv "$ASLEEP.new" "$ASLEEP"
+      fi
+    fi
+    [[ -z $boot ]] || { jq -nc --arg boot "$boot" --argjson sessions "$alive" '{ boot: $boot, sessions: $sessions }' >"$STATE_DIR/kept-alive.json.new" && mv "$STATE_DIR/kept-alive.json.new" "$STATE_DIR/kept-alive.json"; }
+
     free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
     (( free < REAP_BELOW )) || exit 0
     now=$(date +%s)

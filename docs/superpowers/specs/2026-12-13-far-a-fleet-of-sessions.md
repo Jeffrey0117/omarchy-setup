@@ -24,14 +24,14 @@ makes every machine a place a session can run, from whichever machine he is sitt
 |---|---|---|
 | 1 | Send a task to another machine | done before this spec |
 | 2 | One sessions list (Super + U) over every machine | `far fleet`, read by `helper/sessions list`: see "One list" below |
-| 3 | From the phone | **not here**: see "Phone" below |
+| 3 | From the phone | `far phone on`: see "Phone" below |
 | 4 | The machine is chosen for you | `far auto <task>` |
 | 5 | Accounts: which machine is on which, and how used | shown by `far`; switching stays Omarchy's |
 | 6 | A task in a project | `-C <project>`: cloned there if missing, pulled if clean |
 | 7 | A queue for the night | `far queue add|run`, `far report` |
 | 8 | Something to click when done | **not here**: belongs to what the session is asked, and to CloudPipe |
 | 9 | A new machine joins with one command | `enlist.sh` |
-| 10 | Told when one is done, waiting on a yes, or a machine is gone | `far watch` (a timer, desktop notifications) |
+| 10 | Told when one is done, waiting on a yes, or a machine is gone | `far watch` (a timer, desktop notifications); a session outlasts a reboot: see "A reboot" below |
 
 ## Commands
 
@@ -77,9 +77,25 @@ work; none above 85°C. 400 MB is what a session was measured to hold on this ma
 1000 MB is left for the machine itself. The machine with the most room is taken, the lower load
 on a tie. With no room anywhere `far auto` says so; the queue waits.
 
+## A reboot
+
+Sessions are in tmux, which a reboot ends. `helper/sessions reap` (run each minute by the shell)
+writes down the sessions kept in tmux with the id of this boot (`kept-alive.json`); finding ones
+written down under another boot and no longer running, it puts them to rest (`asleep.json`), the
+state the list already had for a session ended for want of memory: listed as it was, and started
+again where it was by saying something to it. Tested by changing the boot id on file, not by
+rebooting: the session was listed at rest, and woken, still knew what it had been told. A
+machine with no desktop has no shell to run this: not covered.
+
+## The queue is spread
+
+`far queue run` counts what it has just sent against each machine's room, so tasks go to the
+machines in turn of their room and not all to the first. Three tasks: two here, one on p645.
+
 ## Kept on this machine, not in the repo
 
-`~/.config/omarchy-setup/far-machines` (the machines, one to a line), and under
+`~/.config/omarchy-setup/far-machines` (the machines, one to a line), `far-name` (this machine's
+own name), `far-phone`, and under
 `~/.local/state/omarchy-setup/far/`: `runs.tsv` (what was sent), `answers/` (answers as they came),
 `queue/`, `watch.tsv`, reports.
 
@@ -91,11 +107,20 @@ and for a project he names with `-C`: naming it is the say.
 
 ## Phone
 
-Not built, and not to be built on ClaudeBot first. Looked up 2026-12-13 (code.claude.com/docs:
-remote-control, cross-session-messaging, agent-view, headless): Claude Code's own Remote Control
-puts a session on claude.ai and the phone app (`remoteControlAtStartup: true` in user settings
-turns it on for every session), so sessions `far` starts can be reached from the phone once that
-is on. Not confirmed: that the phone shows all the machines' sessions in one list.
+`far phone on` writes `~/.config/omarchy-setup/far-phone` on every machine, holding the machine's
+name. With that file there `bin/ct` starts a session with `--remote-control` (Claude Code's own
+Remote Control), so it is shown in the Claude app and at claude.ai/code, named with its machine
+(`CLAUDE_REMOTE_CONTROL_SESSION_NAME_PREFIX`). `far phone off` takes the file away; `far phone`
+says how each machine stands. Only sessions started after it is on; one already running is put
+on with `/remote-control` typed into it.
+
+- The flag goes last among the arguments: ahead of the task it takes the task for its name, and
+  the task is never asked (seen 2026-12-13).
+- `remoteControlAtStartup` is not in settings.json in 2.1.337 but in Claude Code's own
+  `~/.claude.json`, which it rewrites as it runs; so the switch is `ct`'s, not that file.
+- Tested: a session on this machine and one on p645 came up with `/rc active` and a
+  claude.ai/code address, and answered. Not tested: the phone itself, and whether it shows the
+  machines' sessions in one list.
 
 What Claude Code does not have, and `far` is for: starting a session on a named machine from a
 terminal (`claude --bg` and `claude agents` are one machine only), and one list over every
@@ -115,3 +140,8 @@ ssh; Happy is the nearest for the phone, through a relay server of its own.
 
 `enlist.sh` on a machine fresh from the installer: only its `--check` was run, on a machine
 already set up.
+
+The other machines' sessions as the panel draws them: the helper's side was run, the panel was
+not opened. The notification for a session waiting on a yes, and for a machine gone. A laptop
+sending to another machine: Tailscale's check asks for a click in the browser from each machine
+first (`far` was installed on p645 and p238, with `m920` and each other as machines).

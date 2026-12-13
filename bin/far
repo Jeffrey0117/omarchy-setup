@@ -202,7 +202,11 @@ answer() { # machine name: the answer on record, else the foot of its screen
 }
 
 # The machine with the most room, the lower load on a tie; nothing if none has any.
+# Given the machines just sent to (one word each, as often as sent), each of
+# those counts against its machine's room: a session takes a few seconds to
+# show as at work, and a queue would otherwise all go to the one machine.
 choose() {
+  local sent=" ${1:-} "
   local machine tmp best
   tmp=$(mktemp -d)
   while read -r machine; do
@@ -211,7 +215,8 @@ choose() {
   wait
   best=$(for file in "$tmp"/*; do
     [[ -e $file ]] || continue
-    printf '%s\t%s\t%s\n' "$(room <"$file")" "$(awk -F'\t' '$1 == "S" { print $4 }' "$file")" "$(basename "$file")"
+    machine=$(basename "$file")
+    printf '%s\t%s\t%s\n' "$(( $(room <"$file") - $(grep -o " $machine " <<<"${sent// /  }" | wc -l) ))" "$(awk -F'\t' '$1 == "S" { print $4 }' "$file")" "$machine"
   done | sort -t$'\t' -k1,1nr -k2,2n | awk -F'\t' '$1 > 0 { print $3; exit }')
   rm -rf "$tmp"
   echo "$best"
@@ -266,7 +271,7 @@ overview() {
 }
 
 queue() {
-  local project="" file task machine name n=0 started=() left
+  local project="" file task machine name n=0 started=() left lately=""
   case ${1:-list} in
     add)
       shift
@@ -298,16 +303,17 @@ queue() {
         [[ -e $file ]] || { echo "佇列是空的"; return; }
         project=$(sed -n 1p "$file")
         task=$(sed -n '2,$p' "$file")
-        until machine=$(choose) && [[ -n $machine ]]; do
+        until machine=$(choose "$lately") && [[ -n $machine ]]; do
           echo "$(date +%H:%M) 每台都滿了，等一下再派" >&2
           sleep 30
+          lately=""
         done
+        lately+=" $machine"
         if name=$(send "$machine" "$project" "$task"); then
           echo "$(date +%H:%M) $machine $name  $(tr '\n' ' ' <<<"$task" | cut -c1-70)"
           started+=("$machine $name")
           rm -f "$file"
-          # Long enough for it to show as at work, so the next is not sent on top of it.
-          sleep 6
+          sleep 1
         else
           echo "$(date +%H:%M) $machine 沒派成，留在佇列裡：$(cut -c1-70 <<<"$task")" >&2
         fi
