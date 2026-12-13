@@ -20,6 +20,12 @@
       "what": "Copy this machine's bar layout (shell.json) into the repo, to commit after changing the bar.",
       "how": "cli",
       "cli": "./save.sh"
+    },
+    {
+      "id": "far",
+      "what": "Start, list, read and talk to Claude Code sessions on my other machines over ssh: each is a session kept in tmux there with no window. `far` alone lists every machine's sessions.",
+      "how": "cli",
+      "cli": "far <machine> <task>"
     }
   ]
 }

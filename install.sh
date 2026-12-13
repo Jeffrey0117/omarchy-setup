@@ -47,6 +47,8 @@ done
 # What hypr/screens.lua runs when a monitor comes or goes.
 mkdir -p "$HOME/.local/bin"
 ln -sfn "$repo/bin/screen-profile" "$HOME/.local/bin/screen-profile"
+# Claude Code sessions on my other machines, from this one (bin/far).
+ln -sfn "$repo/bin/far" "$HOME/.local/bin/far"
 hyprctl reload >/dev/null 2>&1 || true
 
 # Chrome additions: the dictionary lookup and the extension it shows through.
