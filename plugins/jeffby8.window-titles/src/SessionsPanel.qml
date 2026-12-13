@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import "Markdown.js" as Markdown
+import "Live.js" as Live
 
 // Every Claude Code session, as an inbox. On the left the sessions, each in
 // the colour its window's label has, a row set out as a chat list's is (a
@@ -376,9 +377,82 @@ PanelWindow {
 
   // As text, so that an answer read again and found the same is not set
   // again in the view, which would lay it out and lose what is marked.
-  readonly property string leadHtml: rich(pieces.lead, blend(Commons.Color.foreground, Commons.Color.foreground, 0))
-  readonly property string bodyHtml: rich(pieces.body, wordsColor)
-  readonly property string asksHtml: rich(pieces.asks, blend(tint, tint, 0))
+  readonly property var typedPieces: Live.typed(pieces, typedSoFar)
+  readonly property string leadHtml: rich(typedPieces.lead, blend(Commons.Color.foreground, Commons.Color.foreground, 0))
+  readonly property string bodyHtml: rich(typedPieces.body, wordsColor)
+  readonly property string asksHtml: rich(typedPieces.asks, blend(tint, tint, 0))
+
+  // An answer that comes in while it is looked at is typed out, quickly, and
+  // not set down whole: how many of its characters are out so far, below
+  // zero once all are. Never longer than a second and a half, however long
+  // the answer; and not at all for one just watched being written.
+  property int typedSoFar: -1
+  property int typedInAll: 0
+  Timer {
+    interval: 33; repeat: true; running: panel.typedSoFar >= 0
+    onTriggered: {
+      var next = panel.typedSoFar + Math.max(6, Math.ceil(panel.typedInAll / 45))
+      panel.typedSoFar = next >= panel.typedInAll ? -1 : next
+    }
+  }
+
+  // What the chosen session is writing right now. Its record has an answer
+  // only once the answer is whole, so until then the words are read off its
+  // screen, which only a session kept in tmux lets be read (helper/sessions
+  // live, Live.js). They stand under what is on show, as the terminal has
+  // them, until the record has the answer and it is set as any other.
+  property string liveText: ""
+  property string liveOf: ""
+  property real liveAt: 0
+  readonly property bool liveWanted: shownNow && !!session && !session.closed && !!session.tmux && (!!session.busy || waiting !== "")
+  readonly property string writing: liveText !== "" && liveOf === chosenKey && !!session && !session.closed && !Live.same(liveText, session.reply) ? liveText : ""
+  // The view goes down with the words while its end is in view, and is
+  // left where it is once scrolled away from there.
+  property bool following: false
+  onWritingChanged: {
+    if (writing === "") { following = false; return }
+    liveAt = Date.now()
+    // Asked before the words are laid out: where the view was left.
+    following = liveStarted || view.contentHeight - view.contentY - view.height < Style.space(48)
+    liveStarted = false
+  }
+  property bool liveStarted: false
+  function takeLive(whose, text) {
+    if (whose !== chosenKey) return
+    var cut = text.indexOf("\n")
+    var found = cut < 0 ? "" : Live.writing(text.slice(cut + 1), Number(text.slice(0, cut)) || 0)
+    if (found === "") {
+      // Its words have given way to a tool: they are whole, and on record.
+      if (liveText !== "" && liveOf === chosenKey && !liveAsked) { liveAsked = true; readAsked() }
+      return
+    }
+    liveAsked = false
+    if (liveText === "" || liveOf !== chosenKey) liveStarted = true
+    liveOf = chosenKey
+    liveText = found
+    liveGone.restart()
+  }
+  property bool liveAsked: false
+  signal readAsked()
+  Process {
+    id: liveRead
+    property string whose: ""
+    stdout: StdioCollector { onStreamFinished: panel.takeLive(liveRead.whose, text) }
+  }
+  Timer {
+    interval: 300; repeat: true; triggeredOnStart: true; running: panel.liveWanted
+    onTriggered: {
+      if (liveRead.running) return
+      liveRead.whose = panel.chosenKey
+      liveRead.command = [panel.helper, "live", String(panel.session.tmux)]
+      liveRead.running = true
+    }
+  }
+  // Words no longer on the screen and never come on record are let go.
+  Timer { id: liveGone; interval: 6000; onTriggered: panel.liveText = "" }
+  // A session in a window of its own cannot be read as it writes: while it
+  // is at work its record is read more often, each piece as it is whole.
+  readonly property bool quick: shownNow && atWork && !!session && !session.tmux
   // What is on show: whose answer, which answer, and whether something said
   // since waits under it. As that changes the view goes to where it is read
   // from; at no other time.
@@ -389,10 +463,14 @@ PanelWindow {
     // its answer has just come in, which is to be seen by one looking on.
     var reply = session ? String(session.reply || "") : ""
     if (shownNow && chosenKey !== "" && chosenKey === shownKey && reply !== shownReply && reply !== "" && !stale) {
+      var watched = liveOf === chosenKey && Date.now() - liveAt < 8000
+      typedInAll = pieces.lead.length + pieces.body.length + pieces.asks.length
+      typedSoFar = !watched && Style.duration(100) > 0 && typedInAll > 0 ? 0 : -1
       justIn = true
       cameIn.restart()
       arrived.restart()
     }
+    else typedSoFar = -1
     shownKey = chosenKey
     shownReply = reply
     unsettled = true
@@ -1371,7 +1449,7 @@ PanelWindow {
         // it goes to where it is read from. After that where it has been
         // scrolled to is left alone, but for one read to its end: what is
         // laid out late under it is not to leave it short of its end.
-        onContentHeightChanged: if (panel.unsettled) settle(); else if (held()) toEnd()
+        onContentHeightChanged: if (panel.following) toEnd(); else if (panel.unsettled) settle(); else if (held()) toEnd()
 
         Column {
           id: words
@@ -1523,6 +1601,21 @@ PanelWindow {
             }
           }
 
+          // What it is writing right now, as its terminal has it: plain, and
+          // set as an answer is once it is whole.
+          Text {
+            id: liveWords
+            visible: text !== ""
+            width: parent.width
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            text: panel.writing
+            color: panel.wordsColor
+            font.family: panel.readingFamily
+            font.pixelSize: panel.readingSize
+            lineHeight: 1.45
+          }
+
           // That it is at work, as the other side's bubble in a chat: a bare
           // word at the pane's edge stands beside the list and reads as a
           // note on the row next to it there.
@@ -1546,13 +1639,13 @@ PanelWindow {
               color: panel.lost || (panel.waiting !== "" && !panel.pending.ran) ? panel.tint : panel.lampWorking
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
-              font.bold: true
+              font.weight: Font.DemiBold
             }
           }
           // Room under what was said, for it to stand at the top.
           Item {
             width: 1
-            height: panel.stale && saidCard.visible ? Math.max(0, view.height - saidCard.height - atWorkNote.height - words.spacing * 3) : 0
+            height: panel.stale && saidCard.visible ? Math.max(0, view.height - saidCard.height - atWorkNote.height - words.spacing * 3 - (liveWords.visible ? liveWords.height + words.spacing : 0)) : 0
           }
         }
       }

@@ -20,6 +20,7 @@
 #                               conversation and goes its own way from there, the other left as
 #                               it is: asked the text at once, in tmux with no window; with no
 #                               text, in a terminal window. It is given the name.
+#   sessions live <tmux>        The screen of a session kept in tmux: its width, then its lines
 #   sessions close <address>    Close a window: at once, unless it holds a session kept in tmux,
 #                               when the plugin asks first whether the session is to end
 #
@@ -384,6 +385,17 @@ case "${1:-list}" in
       exit 0
     fi
     shut
+    ;;
+
+  live)
+    # What is on the screen of a session kept in tmux, with what has scrolled
+    # off its top: its width on the first line, then the lines. An answer is
+    # only in the session's record once it is whole; while it is being
+    # written it is only here.
+    kept=${2:-}
+    [[ $kept =~ $SAFE ]] || exit 0
+    tm display-message -p -t "=$kept:" '#{pane_width}' || exit 0
+    tm capture-pane -p -S -300 -t "=$kept:" || true
     ;;
 
   list)

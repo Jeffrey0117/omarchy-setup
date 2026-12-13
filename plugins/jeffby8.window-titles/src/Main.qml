@@ -400,7 +400,9 @@ Item {
   // While the list is open it is kept up to date.
   // Not while something is being typed there: reading them is work enough
   // on a slow machine to be felt in the typing.
-  Timer { id: readOften; interval: 3000; running: root.sessionsShown; repeat: true; onTriggered: root.readKnown() }
+  // The session on show at work in a window of its own: its answer comes
+  // on record a piece at a time, and is read for each second.
+  Timer { id: readOften; interval: sessionsLoader.item && sessionsLoader.item.quick ? 1000 : 3000; running: root.sessionsShown; repeat: true; onTriggered: root.readKnown() }
   // A session started in a window is known a little after the window opens.
   Timer { interval: 20000; running: true; repeat: true; onTriggered: root.readKnown() }
 
@@ -811,6 +813,7 @@ Item {
       onSaid: function(session, text) { root.say(session, text) }
       onSeen: function(session) { root.looked(session) }
       onTyped: if (readOften.running) readOften.restart()
+      onReadAsked: readSoon.restart()
       readingFamily: root.readingFamily
       readingSize: root.readingSize
       onPlaced: function(x, y, width, height, tint) {
@@ -912,6 +915,13 @@ Item {
     function closingCancel(): string { root.closing = null; return "ok" }
     // Whether the list is on show: its window is always up, so nothing else tells.
     function sessionsShown(): string { return root.sessionsShown ? "true" : "false" }
+    // What the session on show is seen to be writing, as JSON: to tell from
+    // outside whether its words are being read off its screen.
+    function writing(): string {
+      if (!root.sessionsShown || !sessionsLoader.item) return "{}"
+      var item = sessionsLoader.item
+      return JSON.stringify({ key: item.chosenKey, wanted: item.liveWanted, quick: item.quick, live: item.liveText.length, writing: item.writing, typed: item.typedSoFar, following: item.following })
+    }
     // For Big Type (Super + Z) over the list: what it would type into, as
     // JSON, or {} with the list put away; and the text it then hands over,
     // into the line, sent as well when send is "1".
